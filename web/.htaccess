@@ -1,0 +1,13 @@
+DirectoryIndex index.html
+Options -Indexes
+AddType application/vnd.android.package-archive .apk
+AddType application/json .json
+AddType application/manifest+json .webmanifest
+AddType font/ttf .ttf
+AddType application/wasm .wasm
+AddDefaultCharset UTF-8
+<IfModule mod_headers.c>
+  <FilesMatch "(version\.json|sw\.js|index\.html)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+</IfModule>

@@ -1,0 +1,10 @@
+{
+  "versionCode": 8,
+  "versionName": "3.3",
+  "webVersion": "3.3",
+  "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
+  "sha256": "d6b87cfc2d8d97259046db722efa4ee6158972b729e2b813b5c5fd298dc36f14",
+  "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
+  "source": "https://github.com/Pochinit/ZX-SMS",
+  "notes": "Ручной режим для спутниковых телефонов; длинная SMS не превращается в MMS; ровный курсор; расшифровка вместо кракозябр в общей переписке"
+}

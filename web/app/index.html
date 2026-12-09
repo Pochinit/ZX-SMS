@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ZX-SMS</title>
+<meta name="description" content="ZX-SMS — чат через SMS без интернета. Приложение создал GeX, г. Севастополь, 2026">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ZX-SMS">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+@font-face { font-family: ZX; src: url('zx.ttf') format('truetype'); font-display: swap; }
+:root {
+  --black:#000; --blue:#0000D7; --red:#D70000; --mag:#D700D7; --green:#00D700; --cyan:#00D7D7; --yellow:#D7D700; --white:#D7D7D7;
+  --bblue:#0000FF; --bred:#FF0000; --bmag:#FF00FF; --bgreen:#00FF00; --bcyan:#00FFFF; --byellow:#FFFF00; --bwhite:#FFFFFF;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin:0; height:100%; background:var(--blue); color:var(--bwhite); font-family: ZX, monospace; overflow:hidden; }
+body { padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left)); }
+.screen { display:none; flex-direction:column; height:100%; gap:6px; }
+.screen.on { display:flex; }
+.hdr { display:flex; align-items:center; background:#000; padding:8px 0 8px 8px; gap:10px; min-height:58px; }
+.hdr .tt { flex:1; min-width:0; }
+.hdr .t1 { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hdr .t2 { font-size:8px; color:var(--cyan); margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rainbow { width:90px; height:40px; flex:none; }
+.btn { font-family:ZX, monospace; font-size:13px; border:0; border-radius:3px; min-height:56px; min-width:56px; padding:12px 14px;
+  box-shadow:4px 4px 0 #000; cursor:pointer; user-select:none; -webkit-user-select:none; touch-action:manipulation; line-height:1.3; }
+.btn:active { filter: invert(1); transform: translate(2px,2px); box-shadow:2px 2px 0 #000; }
+.btn:disabled { background:#404040 !important; color:#888 !important; }
+.b-green { background:var(--green); color:#000; } .b-mag { background:var(--mag); color:#fff; } .b-red { background:var(--red); color:#fff; }
+.b-cyan { background:var(--cyan); color:#000; } .b-yellow { background:var(--yellow); color:#000; } .b-blue { background:var(--bblue); color:#fff; }
+.b-black { background:#000; color:#fff; } a.btn { display:flex; align-items:center; justify-content:center; text-align:center; text-decoration:none; box-sizing:border-box; } .b-sel { background:var(--byellow); color:#000; } .b-white { background:var(--white); color:#000; }
+.tool { padding:12px 2px; font-size:11px; min-width:0; }
+/* курсор: системный, но цвета Спектрума; мигание — родное, без перерисовки поля (раньше мигала подсказка и поле дёргалось) */
+#inp { caret-color: var(--bwhite, #FFF); }
+.frame { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: #FFF; color: #000; padding: 6px; word-break: break-all; margin: 4px 0 6px; user-select: text; -webkit-user-select: text; }
+img.sm { width:1.6em; height:1.6em; vertical-align:-0.45em; image-rendering:pixelated; image-rendering:crisp-edges; }
+.smg { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.smg button { background:#000; border:2px solid var(--blue, #0000D7); color:#0FF; padding:8px 0 6px; font:inherit; font-size:8px; }
+.smg img { width:36px; height:36px; display:block; margin:0 auto 6px; image-rendering:pixelated; }
+.keys { display:grid; grid-template-columns: repeat(6, 1fr); gap:5px; }
+.keys button { font-family: "Times New Roman", Times, serif; font-size:18px; min-height:44px; border:0; border-radius:3px; box-shadow:3px 3px 0 #000; }
+.keys button:active { filter: invert(1); }
+.fxpv { background:#fff; min-height:90px; overflow-x:auto; display:flex; align-items:center; justify-content:center; }
+.voicebtn { font-family:ZX, monospace; font-size:13px; cursor:pointer; }
+.bk-item { display:flex; align-items:center; padding:12px; min-height:68px; border-bottom:2px solid var(--blue); gap:8px; cursor:pointer; }
+.bk-tag { font-size:9px; padding:6px; color:#000; }
+.row { display:flex; gap:6px; }
+.row > .grow { flex:1; }
+.panel { background:#000; flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+.chat-item { display:flex; align-items:center; padding:12px; min-height:72px; border-bottom:2px solid var(--blue); gap:8px; cursor:pointer; }
+.chat-item:active { background:#0000FF55; }
+.chat-item .nm { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chat-item .ls { font-size:9px; color:var(--cyan); margin-top:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.chat-item .tm { font-size:8px; color:var(--yellow); text-align:right; }
+.badge { background:var(--red); color:var(--byellow); font-size:10px; padding:5px; margin-top:6px; display:inline-block; }
+.empty { color:var(--white); font-size:10px; text-align:center; line-height:2; padding:40px 16px; }
+.msgs { padding:8px; display:flex; flex-direction:column; gap:10px; }
+.bub { max-width:80%; padding:12px 16px 16px 12px; border-radius:3px; color:#000; box-shadow:4px 4px 0 #000; word-wrap:break-word; white-space:pre-wrap; }
+.bub.in { align-self:flex-start; background:var(--bwhite); }
+.bub.out { align-self:flex-end; background:var(--cyan); }
+.bub.out.dl { background:var(--bcyan); }
+.bub.out.err { background:var(--bred); }
+.bub .tx.px { font-family:ZX, monospace; font-size:11px; line-height:1.45; }
+.bub .tx.sys { font-family:-apple-system, system-ui, sans-serif; font-size:16px; line-height:1.25; }
+.bub .meta { font-size:7px; color:#202020; margin-top:8px; line-height:1.6; }
+.bub canvas { display:block; background:#000; max-width:100%; }
+.stats { background:#000; color:var(--byellow); font-size:8px; line-height:1.6; padding:8px; }
+textarea.inp { flex:1; font-family:-apple-system, system-ui, sans-serif; font-size:16px; background:#000; color:#fff; border:0; border-radius:3px;
+  padding:12px; min-height:56px; max-height:150px; resize:none; outline:none; }
+textarea.inp.px { font-family:ZX, monospace; font-size:12px; line-height:1.4; }
+textarea.inp::placeholder { color:#7070FF; }
+.report { background:var(--white); color:#000; font-size:8px; padding:4px 8px; display:none; }
+.pending { position:sticky; top:8px; align-self:center; background:var(--byellow); color:#000; font-size:9px; padding:8px; }
+.modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:10; padding:12px; }
+.modal.on { display:flex; }
+.dlg { background:var(--blue); padding:14px; width:100%; max-width:440px; max-height:100%; overflow-y:auto; box-shadow:6px 6px 0 #000; display:flex; flex-direction:column; gap:8px; }
+.dlg h3 { margin:0 0 4px; font-size:11px; font-weight:normal; }
+.dlg .txt { font-size:9px; line-height:1.7; color:#fff; white-space:pre-wrap; }
+.dlg input, .dlg textarea { font-family:ZX, monospace; font-size:14px; background:#000; color:var(--byellow); border:0; border-radius:3px; padding:14px; width:100%; outline:none; }
+.dlg textarea { font-size:10px; min-height:110px; color:var(--bgreen); }
+.dlg .item { background:#000; padding:16px 12px; font-size:10px; cursor:pointer; }
+.dlg .item:active { filter:invert(1); }
+.pv { background:#000; width:100%; height:230px; display:flex; align-items:center; justify-content:center; }
+.pv canvas { max-width:100%; max-height:100%; }
+.info { background:#000; color:var(--byellow); font-size:8px; line-height:1.7; padding:10px; }
+.viewer { position:fixed; inset:0; background:#000; z-index:20; display:none; flex-direction:column; padding: env(safe-area-inset-top) 10px calc(10px + env(safe-area-inset-bottom)); }
+.viewer.on { display:flex; }
+.viewer .stage { flex:1; display:flex; align-items:center; justify-content:center; min-height:0; }
+.viewer canvas { width:100%; height:auto; max-height:100%; object-fit:contain; }
+.viewer .cap { color:var(--byellow); font-size:8px; padding:10px 0; }
+.pix { image-rendering: pixelated; image-rendering: crisp-edges; }
+#loader { position:fixed; inset:0; z-index:30; }
+#loader canvas { width:100%; height:100%; display:block; }
+.banner { background:var(--byellow); color:#000; font-size:8px; line-height:1.7; padding:8px; }
+.toast { position:fixed; left:50%; bottom:calc(90px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000; color:var(--bgreen); font-size:9px;
+  padding:10px 14px; z-index:40; box-shadow:4px 4px 0 var(--bblue); display:none; max-width:90%; text-align:center; line-height:1.6; }
+</style>
+</head>
+<body>
+
+<div id="loader"><canvas id="ldc"></canvas></div>
+
+<!-- СПИСОК ЧАТОВ -->
+<div class="screen" id="s-list">
+  <div class="hdr"><div class="tt"><div class="t1">ZX-SMS</div><div class="t2" id="ver">ЧАТ БЕЗ ИНТЕРНЕТА • GeX</div></div><canvas class="rainbow"></canvas></div>
+  <div class="banner" id="installHint" style="display:none">IPHONE: НАЖМИ «ПОДЕЛИТЬСЯ» (КВАДРАТ СО СТРЕЛКОЙ) → «НА ЭКРАН ДОМОЙ», ЧТОБЫ ZX-SMS РАБОТАЛ БЕЗ ИНТЕРНЕТА КАК ПРИЛОЖЕНИЕ</div>
+  <div class="panel" id="chatList"></div>
+  <div class="row">
+    <button class="btn b-green grow" id="bNew">+ ЧАТ</button>
+    <button class="btn b-yellow" id="bRecvAll">ПРИЁМ</button>
+    <button class="btn b-cyan" id="bBook">КНИГА</button>
+    <button class="btn b-mag" id="bMenu">МЕНЮ</button>
+  </div>
+</div>
+
+<!-- ЧАТ -->
+<div class="screen" id="s-chat">
+  <div class="hdr"><button class="btn b-yellow" id="bBack">&lt;</button><div class="tt"><div class="t1" id="chTitle"></div><div class="t2" id="chPhone"></div></div><canvas class="rainbow"></canvas></div>
+  <div class="panel" id="msgPanel"><div class="msgs" id="msgs"></div></div>
+  <div class="stats" id="stats"></div>
+  <div class="row">
+    <button class="btn b-cyan grow tool" id="bImg">IMG</button>
+    <button class="btn b-green grow tool" id="bFx">f(x)</button>
+    <button class="btn b-mag grow tool" id="bMic">MIC</button>
+    <button class="btn b-white grow tool" id="bSm">:)</button>
+    <button class="btn b-yellow grow tool" id="bViz">ВИЗ</button>
+    <button class="btn b-white grow tool" id="bRecv">ПРИЁМ</button>
+  </div>
+  <div class="row">
+    <textarea class="inp" id="inp" rows="1" placeholder="ТЕКСТ СООБЩЕНИЯ"></textarea>
+    <button class="btn b-red" id="bSend" style="min-width:84px">ПУСК</button>
+  </div>
+  <div class="report" id="report"></div>
+</div>
+
+<!-- ЗАПИСНАЯ КНИЖКА ZX -->
+<div class="screen" id="s-book">
+  <div class="hdr"><button class="btn b-yellow" id="bkBack">&lt;</button><div class="tt"><div class="t1">КНИГА ZX</div><div class="t2">У КОГО СТОИТ ZX-SMS</div></div><canvas class="rainbow"></canvas></div>
+  <div class="panel" id="bookList"></div>
+  <div class="row"><button class="btn b-green grow" id="bkAdd">+ ДОБАВИТЬ</button><button class="btn b-mag grow" id="bkInv">ПРИГЛАСИТЬ</button></div>
+</div>
+
+<div class="modal" id="modal"><div class="dlg" id="dlg"></div></div>
+
+<div class="viewer" id="viewer">
+  <div class="stage"><canvas id="vcan"></canvas></div>
+  <div class="cap" id="vcap"></div>
+  <div class="row"><button class="btn b-yellow" id="vClose">&lt;</button><button class="btn b-cyan grow" id="vMode">ZX-ЭКРАН</button><button class="btn b-green" id="vSave">СОХР</button></div>
+</div>
+
+<input type="file" id="file" accept="image/*" style="display:none">
+<div class="toast" id="toast"></div>
+
+<script src="zxcodec.js"></script>
+<script src="zxmath.js"></script>
+<script src="codec2.js"></script>
+<script>
+'use strict';
+/* ZX-SMS для iPhone (и любого браузера). Приложение создал GeX, г. Севастополь, 2026. */
+var APP_VERSION = '3.3';
+var $ = function (id) { return document.getElementById(id); };
+var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+var codec = null, codecWait = [];
+var cur = null; // ключ открытого чата
+
+// ---------------- хранилище ----------------
+var DB;
+function load() {
+  try { DB = JSON.parse(localStorage.getItem('zxsms.v2')) || null; } catch (e) { DB = null; }
+  if (!DB) DB = { chats: {}, prefs: { pixel: true }, seq: 1 };
+  if (!DB.book) DB.book = {};
+}
+function save() {
+  try { localStorage.setItem('zxsms.v2', JSON.stringify(DB)); }
+  catch (e) { toast('ПАМЯТЬ ЗАПОЛНЕНА! УДАЛИ СТАРЫЕ ЧАТЫ'); }
+}
+function keyOf(phone) {
+  var d = String(phone || '').replace(/\D/g, '');
+  if (d.length >= 10) return d.slice(-10);
+  return d || String(phone || '').trim();
+}
+function ensureChat(phone, name) {
+  var k = keyOf(phone);
+  if (!k) return null;
+  var c = DB.chats[k];
+  if (!c) c = DB.chats[k] = { k: k, phone: String(phone).trim(), name: name || '', lastTs: Date.now(), lastText: '', unread: 0, msgs: [], frags: {} };
+  else if (name && !c.name) c.name = name;
+  return c;
+}
+function title(c) { return c.name || c.phone; }
+function addMsg(c, m) {
+  m.id = DB.seq++;
+  m.ts = m.ts || Date.now();
+  c.msgs.push(m);
+  c.lastTs = m.ts;
+  c.lastText = (m.out ? '> ' : '') + m.text;
+  if (!m.out && cur !== c.k) c.unread++;
+  save();
+  return m;
+}
+// биты <-> base64 (компактно для localStorage)
+function bitsToB64(bits) {
+  var bytes = new Uint8Array(Math.ceil(bits.length / 8));
+  for (var i = 0; i < bits.length; i++) if (bits[i]) bytes[i >> 3] |= 128 >> (i & 7);
+  var s = ''; for (var j = 0; j < bytes.length; j++) s += String.fromCharCode(bytes[j]);
+  return bits.length + ':' + btoa(s);
+}
+function b64ToBits(str) {
+  var p = str.indexOf(':'), n = +str.slice(0, p), s = atob(str.slice(p + 1)), bits = new Uint8Array(n);
+  for (var i = 0; i < n; i++) bits[i] = (s.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+  return bits;
+}
+
+// ---------------- утилиты UI ----------------
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+// ---------- смайлики в стиле ICQ (как в Android 3.2): текстовые коды, ~9 букв каждый ----------
+var SMILES = [[':)', '🙂', ':-)'], [':D', '😃', ':-D'], [';)', '😉', ';-)'], [':(', '🙁', ':-('], [":'(", '😢'], [':P', '😛', ':p', ':Р', ':р'], [':O', '😮', ':o', ':О', ':о'], [':*', '😘'],
+  ['<3', '❤\uFE0F'], ['8-)', '😎'], [':|', '😐'], ['>:(', '😠'], ['XD', '😆', 'xD', 'ХD'], ['(y)', '👍', '(Y)'], ['(n)', '👎', '(N)'], ['(f)', '🌹', '(F)']];
+function wordCh(ch) { return /[0-9A-Za-zА-Яа-яЁё]/.test(ch); }
+function smileAt(s, i) {
+  // «спасибо:)» — смайлик (код начинается со знака), а «f(n)» и «пункт 8)» — нет
+  var afterWord = i > 0 && wordCh(s.charAt(i - 1)), best = null;
+  for (var k = 0; k < SMILES.length; k++) for (var v = 0; v < SMILES[k].length; v++) {
+    if (v === 1) continue;
+    var code = SMILES[k][v], e = i + code.length;
+    if (afterWord && (wordCh(code.charAt(0)) || code.charAt(0) === '(')) continue;
+    if ((!best || code.length > best.len) && s.substr(i, code.length) === code && (e >= s.length || !wordCh(s.charAt(e)) || !wordCh(code.charAt(code.length - 1)))) best = { k: k, len: code.length };
+  }
+  return best;
+}
+function toEmoji(s) {
+  var out = '';
+  for (var i = 0; i < s.length;) { var m = smileAt(s, i); if (m) { out += SMILES[m.k][1]; i += m.len; } else out += s.charAt(i++); }
+  return out;
+}
+var ZXPAL = [[0, 0, 0], [0, 0, 215], [215, 0, 0], [215, 0, 215], [0, 215, 0], [0, 215, 215], [215, 215, 0], [215, 215, 215], [0, 0, 255], [255, 0, 0], [255, 0, 255], [0, 255, 0], [0, 255, 255], [255, 255, 0], [255, 255, 255]];
+var smileImgs = {};
+/** Эмодзи, нарисованный в 16x16 точек и сведённый к палитре ZX Spectrum. */
+function smileSrc(k) {
+  if (smileImgs[k]) return smileImgs[k];
+  var n = 16, c = document.createElement('canvas'); c.width = c.height = n;
+  var g = c.getContext('2d'); g.font = Math.round(n * 0.88) + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(SMILES[k][1], n / 2, n / 2 + 1);
+  var im = g.getImageData(0, 0, n, n), d = im.data;
+  for (var i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 110) { d[i + 3] = 0; continue; }
+    var bi = 0, bd = 1e9;
+    for (var j = 0; j < ZXPAL.length; j++) {
+      var dr = d[i] - ZXPAL[j][0], dg = d[i + 1] - ZXPAL[j][1], db = d[i + 2] - ZXPAL[j][2], dd = 3 * dr * dr + 4 * dg * dg + 2 * db * db;
+      if (dd < bd) { bd = dd; bi = j; }
+    }
+    d[i] = ZXPAL[bi][0]; d[i + 1] = ZXPAL[bi][1]; d[i + 2] = ZXPAL[bi][2]; d[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return (smileImgs[k] = c.toDataURL());
+}
+/** Текст пузыря в HTML: коды смайликов → пиксельные картинки. */
+function smileHtml(s) {
+  var out = '', run = '';
+  for (var i = 0; i < s.length;) {
+    var m = smileAt(s, i);
+    if (m) { out += esc(run); run = ''; out += '<img class="sm" alt="' + esc(s.substr(i, m.len)) + '" src="' + smileSrc(m.k) + '">'; i += m.len; }
+    else run += s.charAt(i++);
+  }
+  return out + esc(run);
+}
+function time(ts) {
+  var d = new Date(ts), n = new Date(), p = function (x) { return (x < 10 ? '0' : '') + x; };
+  var hm = p(d.getHours()) + ':' + p(d.getMinutes());
+  return d.toDateString() === n.toDateString() ? hm : p(d.getDate()) + '.' + p(d.getMonth() + 1) + ' ' + hm;
+}
+var toastT;
+function toast(s) { var t = $('toast'); t.textContent = s; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = 'none'; }, 2600); }
+var repT;
+function report(s) { var r = $('report'); r.textContent = s; r.style.display = 'block'; clearTimeout(repT); repT = setTimeout(function () { r.style.display = 'none'; }, 2600); }
+function show(id) {
+  ['s-list', 's-chat', 's-book'].forEach(function (s) { $(s).classList.toggle('on', s === id); });
+}
+function modal(html) { $('dlg').innerHTML = html; $('modal').classList.add('on'); return $('dlg'); }
+function closeModal() { $('modal').classList.remove('on'); $('dlg').innerHTML = ''; }
+$('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
+
+function drawRainbow(cv) {
+  var r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * r; cv.height = h * r;
+  var g = cv.getContext('2d'); g.scale(r, r);
+  var cols = ['#FF0000', '#FFFF00', '#00FF00', '#00FFFF'], sw = w / 6;
+  for (var i = 0; i < 4; i++) {
+    var x0 = i * sw; g.fillStyle = cols[i]; g.beginPath();
+    g.moveTo(x0, h); g.lineTo(x0 + sw, h); g.lineTo(x0 + sw + h * 0.9, 0); g.lineTo(x0 + h * 0.9, 0); g.closePath(); g.fill();
+  }
+}
+function argbToCanvas(argb, w, h, cv) {
+  cv = cv || document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  var g = cv.getContext('2d'), id = g.createImageData(w, h), d = id.data;
+  for (var i = 0; i < w * h; i++) { var c = argb[i]; d[i * 4] = (c >> 16) & 255; d[i * 4 + 1] = (c >> 8) & 255; d[i * 4 + 2] = c & 255; d[i * 4 + 3] = 255; }
+  g.putImageData(id, 0, 0);
+  return cv;
+}
+function zxDims(p) {
+  var tw = 256, th = Math.max(8, Math.round(256 * p.h / p.w / 8) * 8);
+  if (th > 256) { th = 256; tw = Math.max(8, Math.round(256 * p.w / p.h / 8) * 8); }
+  return [tw, th];
+}
+function pictureCanvas(p, zx, cv) {
+  if (zx) { var d = zxDims(p); return argbToCanvas(ZX.zxify(p, d[0], d[1]), d[0], d[1], cv); }
+  var s = Math.max(1, Math.floor(512 / Math.max(p.w, p.h)));
+  return argbToCanvas(ZX.upscale(p, p.w * s, p.h * s), p.w * s, p.h * s, cv);
+}
+var picCache = {};
+function contentOf(m) {
+  if (picCache[m.id]) return picCache[m.id];
+  try { var b = b64ToBits(m.data); return (picCache[m.id] = codec.decodeStream(b, b.length, m.ver || 2)); } catch (e) { return null; }
+}
+function pictureOf(m) { var r = contentOf(m); return r ? r.picture : null; }
+function voiceOf(m) { var r = contentOf(m); return r ? r.voice : null; }
+
+// ---------------- загрузка "с кассеты" ----------------
+(function loader() {
+  var cv = $('ldc'), g = cv.getContext('2d'), start = performance.now(), gone = false;
+  function fin() { if (gone) return; gone = true; $('loader').style.transition = 'opacity .2s'; $('loader').style.opacity = 0; setTimeout(function () { $('loader').style.display = 'none'; }, 220); }
+  $('loader').addEventListener('click', fin);
+  function frame(now) {
+    var t = now - start, r = window.devicePixelRatio || 1, w = innerWidth, h = innerHeight;
+    if (cv.width !== w * r) { cv.width = w * r; cv.height = h * r; }
+    g.setTransform(r, 0, 0, r, 0, 0);
+    var band = 3, y, k;
+    if (t < 700) { var ph = Math.floor(t / 40) % 2; for (y = 0, k = 0; y < h; y += band * 4, k++) { g.fillStyle = ((k + ph) % 2 === 0) ? '#D70000' : '#00D7D7'; g.fillRect(0, y, w, band * 4); } }
+    else { for (y = 0; y < h;) { var bh = band * (1 + Math.floor(Math.random() * 3)); g.fillStyle = Math.random() < 0.5 ? '#0000D7' : '#D7D700'; g.fillRect(0, y, w, bh); y += bh; } }
+    var m = 28; g.fillStyle = '#D7D7D7'; g.fillRect(m, m * 2, w - m * 2, h - m * 4);
+    g.textAlign = 'center'; g.font = '11px ZX, monospace';
+    g.fillStyle = '#000'; g.fillText('Program: ZX-SMS', w / 2, h / 2 - 20);
+    g.fillStyle = '#0000D7'; g.fillText(t < 700 ? 'LOADING...' : 'Bytes: ' + Math.min(99999, Math.floor((t - 700) * 37)), w / 2, h / 2 + 10);
+    g.fillStyle = '#000'; g.fillText('Приложение создал GeX', w / 2, h / 2 + 50); g.fillText('г. Севастополь, 2026', w / 2, h / 2 + 72);
+    g.fillStyle = '#606060'; g.fillText('тап — пропустить', w / 2, h - m * 2 - 16);
+    if (t > 2200 && codec) fin(); else if (!gone) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+// ---------------- список чатов ----------------
+function renderList() {
+  var list = Object.keys(DB.chats).map(function (k) { return DB.chats[k]; }).sort(function (a, b) { return b.lastTs - a.lastTs; });
+  var el = $('chatList');
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">НЕТ ЧАТОВ<br><br>НАЖМИ «НОВЫЙ ЧАТ»,<br>ВВЕДИ НОМЕР ДРУГА<br>С УСТАНОВЛЕННЫМ ZX-SMS<br><br>ПРИЛОЖЕНИЕ СОЗДАЛ GeX<br>г. СЕВАСТОПОЛЬ, 2026</div>';
+    return;
+  }
+  el.innerHTML = list.map(function (c) {
+    return '<div class="chat-item" data-k="' + esc(c.k) + '"><div style="flex:1;min-width:0"><div class="nm">' + esc(title(c)) + '</div><div class="ls">' +
+      esc(toEmoji(c.lastText || c.phone).replace(/\n/g, ' ')) + '</div></div><div class="tm">' + time(c.lastTs) +
+      (c.unread ? '<br><span class="badge">' + c.unread + '</span>' : '') + '</div></div>';
+  }).join('');
+  Array.prototype.forEach.call(el.querySelectorAll('.chat-item'), function (it) {
+    var k = it.getAttribute('data-k'), timer = null, long = false;
+    it.addEventListener('touchstart', function () { long = false; timer = setTimeout(function () { long = true; chatMenu(k); }, 600); }, { passive: true });
+    it.addEventListener('touchend', function () { clearTimeout(timer); });
+    it.addEventListener('touchmove', function () { clearTimeout(timer); }, { passive: true });
+    it.addEventListener('contextmenu', function (e) { e.preventDefault(); chatMenu(k); });
+    it.addEventListener('click', function () { if (!long) openChat(k); });
+  });
+}
+function chatMenu(k) {
+  var c = DB.chats[k];
+  var d = modal('<h3>' + esc(title(c)) + '</h3><div class="item" id="mRen">ПЕРЕИМЕНОВАТЬ</div><div class="item" id="mDel">УДАЛИТЬ ЧАТ</div>');
+  d.querySelector('#mRen').onclick = function () {
+    var dd = modal('<h3>ИМЯ ДЛЯ ' + esc(c.phone) + '</h3><input id="nmI" value="' + esc(c.name || '') + '"><button class="btn b-green" id="nmOk">OK</button>');
+    dd.querySelector('#nmOk').onclick = function () { c.name = dd.querySelector('#nmI').value.trim(); save(); closeModal(); renderList(); };
+  };
+  d.querySelector('#mDel').onclick = function () {
+    var dd = modal('<h3>УДАЛИТЬ ПЕРЕПИСКУ С ' + esc(title(c)) + '?</h3><div class="row"><button class="btn b-mag grow" id="dNo">НЕТ</button><button class="btn b-red grow" id="dYes">УДАЛИТЬ</button></div>');
+    dd.querySelector('#dNo').onclick = closeModal;
+    dd.querySelector('#dYes').onclick = function () { delete DB.chats[k]; save(); closeModal(); renderList(); };
+  };
+}
+$('bNew').onclick = function () {
+  var d = modal('<h3>НОМЕР ТЕЛЕФОНА:</h3><input id="phI" type="tel" placeholder="+7 978 ..."><h3>ИМЯ (НЕ ОБЯЗАТЕЛЬНО):</h3><input id="nmI2"><button class="btn b-green" id="phOk">ОТКРЫТЬ ЧАТ</button>');
+  setTimeout(function () { var f = d.querySelector('#phI'); if (f) f.focus(); }, 50);
+  d.querySelector('#phOk').onclick = function () {
+    var ph = d.querySelector('#phI').value.trim();
+    if (keyOf(ph).length < 3) { toast('ВВЕДИ НОМЕР'); return; }
+    var c = ensureChat(ph, d.querySelector('#nmI2').value.trim()); save(); closeModal(); openChat(c.k);
+  };
+};
+
+// ---------------- чат ----------------
+function openChat(k) {
+  cur = k;
+  var c = DB.chats[k];
+  c.unread = 0; save();
+  $('chTitle').textContent = title(c);
+  $('chPhone').textContent = c.phone;
+  show('s-chat');
+  drawRainbow(document.querySelector('#s-chat .rainbow'));
+  applyFont();
+  renderMsgs();
+  updateStats();
+}
+$('bBack').onclick = function () { cur = null; show('s-list'); renderList(); };
+function applyFont() { $('inp').classList.toggle('px', !!DB.prefs.pixel); }
+
+function renderMsgs() {
+  var c = DB.chats[cur]; if (!c) return;
+  var el = $('msgs'), px = DB.prefs.pixel;
+  el.innerHTML = '';
+  var pend = Object.keys(c.frags || {}).reduce(function (s, k) { return s + Object.keys(c.frags[k].parts).length; }, 0);
+  if (pend) { var p = document.createElement('div'); p.className = 'pending'; p.textContent = 'ПРИНЯТО ЧАСТЕЙ: ' + pend + ' — ЖДУ ОСТАЛЬНЫЕ'; el.appendChild(p); }
+  c.msgs.forEach(function (m) {
+    var b = document.createElement('div');
+    var st = '';
+    if (m.out) st = m.status === 'err' ? 'ОШИБКА' : 'ПЕРЕДАНО В «СООБЩЕНИЯ»';
+    b.className = 'bub ' + (m.out ? 'out' : 'in') + (m.status === 'err' ? ' err' : '');
+    var pic = m.kind === 1 ? pictureOf(m) : null, extra = '';
+    if (pic) {
+      var cv = argbToCanvas(pic.argb, pic.w, pic.h);
+      var wpx = Math.min(240, el.clientWidth * 0.7);
+      cv.style.width = wpx + 'px'; cv.style.height = (wpx * pic.h / pic.w) + 'px';
+      cv.onclick = function () { viewer(pic, m.parts); };
+      b.appendChild(cv);
+      extra = ' • КАРТИНКА ' + pic.w + 'x' + pic.h;
+    } else if (m.kind === 2) {
+      var fc = ZXMath.toCanvas(m.text, 20, '#000', null);
+      fc.style.maxWidth = '100%'; fc.style.height = 'auto'; fc.style.background = 'transparent';
+      b.appendChild(fc);
+      extra = ' • ФОРМУЛА';
+    } else if (m.kind === 3) {
+      var vv = voiceOf(m), vb = document.createElement('div');
+      vb.className = 'voicebtn';
+      vb.textContent = '▶  ГОЛОС  ' + m.text + (vv ? (vv.mode === 0 ? ' • ЭКОНОМ' : ' • ЧЁТКО') : '');
+      vb.onclick = function () { if (vv) playVoice(vv); };
+      b.appendChild(vb);
+      extra = ' • ГОЛОС';
+    } else if (m.kind === 4) {
+      var bx = document.createElement('div'); bx.className = 'tx ' + (px ? 'px' : 'sys');
+      bx.textContent = m.out ? 'ВИЗИТКА ОТПРАВЛЕНА:\n' + m.text : 'ВИЗИТКА: ' + m.text + '\nДОБАВЛЕН В ЗАПИСНУЮ КНИЖКУ ZX';
+      b.appendChild(bx);
+      if (!m.out) b.style.background = 'var(--byellow)';
+    } else {
+      var tx = document.createElement('div'); tx.className = 'tx ' + (px ? 'px' : 'sys'); tx.innerHTML = smileHtml(m.text); b.appendChild(tx);
+    }
+    var meta = document.createElement('div'); meta.className = 'meta';
+    var saved = m.plain > m.parts ? ' • ЭКОНОМИЯ ' + (m.plain - m.parts) : '';
+    meta.textContent = time(m.ts) + ' • ' + m.parts + ' SMS' + extra + saved + (st ? '\n' + st : '');
+    b.appendChild(meta);
+    var timer = null;
+    b.addEventListener('touchstart', function () { timer = setTimeout(function () { msgMenu(m); }, 600); }, { passive: true });
+    b.addEventListener('touchend', function () { clearTimeout(timer); });
+    b.addEventListener('touchmove', function () { clearTimeout(timer); }, { passive: true });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); msgMenu(m); });
+    el.appendChild(b);
+  });
+  var panel = $('msgPanel'); panel.scrollTop = panel.scrollHeight;
+}
+function msgMenu(m) {
+  var c = DB.chats[cur];
+  var items = '';
+  if (m.kind === 0 || m.kind === 2 || m.kind === 4) items += '<div class="item" data-a="copy">КОПИРОВАТЬ ТЕКСТ</div>';
+  if (m.kind === 1) items += '<div class="item" data-a="open">ОТКРЫТЬ КАРТИНКУ</div>';
+  if (m.kind === 3) items += '<div class="item" data-a="play">ПРОСЛУШАТЬ</div>';
+  if (m.out) items += '<div class="item" data-a="again">ОТПРАВИТЬ ЕЩЁ РАЗ</div><div class="item" data-a="frames">КАДРЫ ДЛЯ РУЧНОЙ ОТПРАВКИ</div>';
+  items += '<div class="item" data-a="del">УДАЛИТЬ</div>';
+  var d = modal(items);
+  Array.prototype.forEach.call(d.querySelectorAll('.item'), function (it) {
+    it.onclick = function () {
+      var a = it.getAttribute('data-a'); closeModal();
+      if (a === 'copy') copy(m.text);
+      else if (a === 'open') { var p = pictureOf(m); if (p) viewer(p, m.parts); }
+      else if (a === 'play') { var v = voiceOf(m); if (v) playVoice(v); }
+      else if (a === 'again') { if (m.frames) sendFrames(c.phone, m.frames); }
+      else if (a === 'frames') { if (m.frames) framesDialog(m.frames); }
+      else if (a === 'del') { c.msgs = c.msgs.filter(function (x) { return x.id !== m.id; }); save(); renderMsgs(); }
+    };
+  });
+}
+function copy(s) {
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(function () { toast('СКОПИРОВАНО'); }, function () { toast('НЕ УДАЛОСЬ СКОПИРОВАТЬ'); });
+  else toast('БУФЕР НЕДОСТУПЕН');
+}
+
+$('inp').addEventListener('input', function () {
+  var t = this; t.style.height = 'auto'; t.style.height = Math.min(150, t.scrollHeight) + 'px';
+  updateStats();
+});
+function updateStats() {
+  var t = $('inp').value, s = $('stats');
+  if (!codec) { s.textContent = 'LOADING...'; $('bSend').disabled = true; return; }
+  if (!t) {
+    s.textContent = 'ZX: 0 SMS  │  ОБЫЧНАЯ: 0 SMS\nВ ОДНУ ZX-SMS ВЛЕЗАЕТ ~300-360 РУССКИХ БУКВ\nIMG КАРТИНКА • f(x) ФОРМУЛА • MIC ГОЛОС • ВИЗ ВИЗИТКА\nПРИЁМ — ВСТАВИТЬ ПОЛУЧЕННЫЕ SMS';
+    s.style.color = 'var(--byellow)'; s.style.whiteSpace = 'pre-wrap'; $('bSend').disabled = true; return;
+  }
+  var bits = codec.bitLength(t), parts = ZX.partsFor(bits), plain = ZX.plainSmsCount(t);
+  var fill = Math.floor(100 * (bits - (parts - 1) * ZX.PAYLOAD_BITS) / ZX.PAYLOAD_BITS), tooLong = parts > ZX.MAX_PARTS;
+  s.style.whiteSpace = 'pre-wrap';
+  s.textContent = (tooLong ? 'СЛИШКОМ ДЛИННО! МАКС ' + ZX.MAX_PARTS + ' SMS' : 'ZX: ' + parts + ' SMS') + '  │  ОБЫЧНАЯ: ' + plain + ' SMS\n' +
+    t.length + ' СИМВ • ' + bits + ' БИТ • ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА ' + fill + '%';
+  s.style.color = tooLong ? 'var(--bred)' : (parts < plain ? 'var(--bgreen)' : 'var(--byellow)');
+  $('bSend').disabled = tooLong;
+}
+
+/** Открыть «Сообщения» с готовым текстом. На iPhone — «&body=», на Android — «?body=». */
+function openSms(phone, body) {
+  var num = String(phone).replace(/[^\d+]/g, '');
+  location.href = 'sms:' + num + (isIOS ? '&' : '?') + 'body=' + encodeURIComponent(body);
+}
+/**
+ * Отправка кадров. Каждый кадр — ровно одна SMS (160 знаков GSM-7), поэтому по умолчанию шлём по одному:
+ * склеенная длинная SMS вмещает только 153 знака на часть (2 кадра = 3 SMS) и на некоторых телефонах
+ * и у некоторых операторов превращается в MMS.
+ */
+function sendFrames(phone, frames) {
+  if (frames.length === 1) { openSms(phone, frames[0]); return; }
+  var i = 0, joined = Math.ceil(frames.join('').length / 153);
+  var d = modal('<h3>ОТПРАВКА: ' + frames.length + ' SMS</h3><div class="txt">ПО ОДНОЙ — КАЖДАЯ ЧАСТЬ ОТДЕЛЬНОЙ SMS: ' + frames.length +
+    ' SMS, В MMS НЕ ПРЕВРАТИТСЯ. ПОСЛЕ «ОТПРАВИТЬ» В СООБЩЕНИЯХ ВЕРНИТЕСЬ СЮДА ЗА СЛЕДУЮЩЕЙ ЧАСТЬЮ. ПОРЯДОК НЕВАЖЕН.</div>' +
+    '<button class="btn b-green" id="sfNext" style="margin-top:10px"></button>' +
+    '<button class="btn b-black" id="sfAll" style="margin-top:10px">ВСЁ ОДНОЙ ДЛИННОЙ: ' + joined + ' SMS (МОЖЕТ СТАТЬ MMS)</button>' +
+    '<button class="btn b-white" id="sfCopy" style="margin-top:10px">ВРУЧНУЮ: ПОКАЗАТЬ КАДРЫ</button>' +
+    '<button class="btn b-mag" id="sfDone" style="margin-top:10px">ГОТОВО</button>');
+  var next = d.querySelector('#sfNext');
+  function label() {
+    if (i < frames.length) next.textContent = 'ОТПРАВИТЬ ЧАСТЬ ' + (i + 1) + ' ИЗ ' + frames.length;
+    else { next.textContent = 'ВСЕ ЧАСТИ ОТКРЫТЫ  0 OK'; next.disabled = true; }
+  }
+  label();
+  next.onclick = function () { if (i >= frames.length) return; openSms(phone, frames[i]); i++; label(); };
+  d.querySelector('#sfAll').onclick = function () { closeModal(); openSms(phone, frames.join('')); };
+  d.querySelector('#sfCopy').onclick = function () { framesDialog(frames); };
+  d.querySelector('#sfDone').onclick = closeModal;
+}
+/** Ручной режим (спутниковый телефон и т.п.): кадры, каждый — отдельной SMS любым способом. */
+function framesDialog(frames) {
+  var d = modal('<h3>ZX-КАДРЫ: ' + frames.length + ' SMS</h3><div class="txt" style="color:var(--byellow)">ОТПРАВЬТЕ КАЖДУЮ ЧАСТЬ ОТДЕЛЬНОЙ SMS ЛЮБЫМ СПОСОБОМ: ' +
+    'СО СПУТНИКОВОГО ТЕЛЕФОНА, С ДРУГОГО ТЕЛЕФОНА. ПОРЯДОК НЕВАЖЕН. ПОЛУЧАТЕЛЬ: КНОПКА ПРИЁМ → ВСТАВИТЬ.</div>' +
+    frames.map(function (f, k) {
+      return '<div class="txt" style="color:var(--bcyan);margin-top:10px">ЧАСТЬ ' + (k + 1) + ' ИЗ ' + frames.length + ' · ' + f.length + ' ЗНАКОВ</div>' +
+        '<div class="frame">' + esc(f) + '</div><button class="btn b-green" data-k="' + k + '">КОПИРОВАТЬ ЧАСТЬ ' + (k + 1) + '</button>';
+    }).join('') +
+    '<button class="btn b-white" id="fdAll" style="margin-top:12px">КОПИРОВАТЬ ВСЕ (ПО СТРОКЕ)</button><button class="btn b-mag" id="fdX" style="margin-top:10px">ЗАКРЫТЬ</button>');
+  Array.prototype.forEach.call(d.querySelectorAll('button[data-k]'), function (b) { b.onclick = function () { copy(frames[+b.getAttribute('data-k')]); }; });
+  d.querySelector('#fdAll').onclick = function () { copy(frames.join('\n')); };
+  d.querySelector('#fdX').onclick = closeModal;
+}
+/** Записать исходящее и открыть «Сообщения» с готовыми кадрами. */
+function sendEncoded(enc, m) {
+  var c = DB.chats[cur];
+  m.out = true; m.status = 'ready'; m.parts = enc.frames.length; m.frames = enc.frames;
+  addMsg(c, m);
+  renderMsgs();
+  report('0 OK, 0:1 — НАЖМИ «ОТПРАВИТЬ» В СООБЩЕНИЯХ');
+  sendFrames(c.phone, enc.frames);
+}
+$('bSend').onclick = function () {
+  var t = $('inp').value.trim(); if (!t || !codec) return;
+  var c = DB.chats[cur], enc;
+  try { enc = codec.encodeText(t); } catch (e) { report('B Integer out of range: ' + e.message); return; }
+  addMsg(c, { out: true, text: ZX.normalize(t), status: 'ready', parts: enc.frames.length, plain: ZX.plainSmsCount(t), kind: 0, frames: enc.frames });
+  $('inp').value = ''; $('inp').style.height = 'auto'; updateStats(); renderMsgs();
+  report('0 OK, 0:1 — НАЖМИ «ОТПРАВИТЬ» В СООБЩЕНИЯХ');
+  sendFrames(c.phone, enc.frames);
+};
+
+// ---------------- приём ----------------
+/** Разобрать текст с ZX-кадрами. chatKey — в какой чат (если известно). */
+function receive(text, chatKey) {
+  var frames = ZX.findFrames(text);
+  if (!frames.length) { toast('ZX-КАДРОВ НЕ НАЙДЕНО'); return 0; }
+  var c = DB.chats[chatKey];
+  var done = 0, partial = 0;
+  bookSeen(c.k, c.phone, null, -1, frames[0].version);
+  frames.forEach(function (f) {
+    if (!f.payload) {
+      addMsg(c, { out: false, text: f.version < ZX.VERSION ? '[ZX: у собеседника старая версия ZX-SMS (протокол v' + f.version + '). Попросите его обновиться]'
+        : '[ZX: сообщение протокола v' + f.version + '. Обнови приложение]', parts: 1, plain: 0, kind: 0 });
+      return;
+    }
+    c.frags = c.frags || {};
+    var key = f.version + '_' + f.msgId + '_' + f.total, g = c.frags[key] || (c.frags[key] = { total: f.total, ts: Date.now(), parts: {} });
+    g.parts[f.index] = bitsToB64(f.payload);
+    if (Object.keys(g.parts).length < f.total) { partial++; return; }
+    var payloads = []; for (var i = 0; i < f.total; i++) payloads.push(b64ToBits(g.parts[i]));
+    delete c.frags[key];
+    var all = ZX.joinPayloads(payloads), m;
+    try {
+      var r = codec.decodeStream(all, all.length, f.version);
+      if (r.type === ZX.TYPE_IMAGE) m = { out: false, text: '[КАРТИНКА ' + r.picture.w + 'x' + r.picture.h + ']', parts: f.total, plain: 0, kind: 1, data: bitsToB64(all), ver: f.version };
+      else if (r.type === ZX.TYPE_FORMULA) m = { out: false, text: r.text, parts: f.total, plain: ZX.plainSmsCount(r.text), kind: 2 };
+      else if (r.type === ZX.TYPE_VOICE) m = { out: false, text: (r.voice.frames.length * 0.04).toFixed(1) + ' с', parts: f.total, plain: 0, kind: 3, data: bitsToB64(all), ver: f.version };
+      else if (r.type === ZX.TYPE_BEACON) {
+        m = { out: false, text: r.text, parts: f.total, plain: 0, kind: 4 };
+        bookSeen(c.k, c.phone, r.text, r.platform, f.version);
+        if (!c.name) c.name = r.text;
+      } else m = { out: false, text: r.text, parts: f.total, plain: ZX.plainSmsCount(r.text), kind: 0 };
+    } catch (e) { m = { out: false, text: '[ZX: не удалось расшифровать сообщение]', parts: f.total, plain: 0, kind: 0 }; }
+    addMsg(c, m); done++;
+  });
+  // старые недособранные части (старше 3 суток) — выбросить
+  Object.keys(c.frags || {}).forEach(function (k) { if (Date.now() - c.frags[k].ts > 3 * 864e5) delete c.frags[k]; });
+  save();
+  toast(done ? '0 OK: ПРИНЯТО СООБЩЕНИЙ: ' + done + (partial ? ' • ЧАСТЕЙ В ОЖИДАНИИ: ' + partial : '') : 'ПРИНЯТО ЧАСТЕЙ: ' + partial + ' — ЖДУ ОСТАЛЬНЫЕ');
+  return done + partial;
+}
+function recvDialog(chatKey) {
+  var chats = Object.keys(DB.chats).map(function (k) { return DB.chats[k]; }).sort(function (a, b) { return b.lastTs - a.lastTs; });
+  var who = chatKey ? '<div class="txt">ОТ: ' + esc(title(DB.chats[chatKey])) + '</div>' :
+    '<h3>ОТ КОГО (НОМЕР):</h3><input id="rPh" type="tel" placeholder="+7 978 ..." list="rList"><datalist id="rList">' +
+    chats.map(function (c) { return '<option value="' + esc(c.phone) + '">' + esc(title(c)) + '</option>'; }).join('') + '</datalist>';
+  var d = modal('<h3>ПРИЁМ ZX-SMS</h3><div class="txt">В «СООБЩЕНИЯХ» ДОЛГО ДЕРЖИ SMS → «СКОПИРОВАТЬ», ЗАТЕМ НАЖМИ КНОПКУ НИЖЕ. МОЖНО ВСТАВИТЬ СРАЗУ НЕСКОЛЬКО SMS.</div>' +
+    who + '<button class="btn b-yellow" id="rPaste">ВСТАВИТЬ ИЗ БУФЕРА</button><textarea id="rTxt" placeholder="или вставь текст сюда вручную"></textarea>' +
+    '<div class="row"><button class="btn b-mag grow" id="rCancel">ОТМЕНА</button><button class="btn b-green grow" id="rOk">ПРИНЯТЬ</button></div>');
+  d.querySelector('#rCancel').onclick = closeModal;
+  d.querySelector('#rPaste').onclick = function () {
+    if (!navigator.clipboard || !navigator.clipboard.readText) { toast('ВСТАВЬ ВРУЧНУЮ В ПОЛЕ'); return; }
+    navigator.clipboard.readText().then(function (t) { d.querySelector('#rTxt').value = t; if (chatKey) go(); }, function () { toast('ВСТАВЬ ВРУЧНУЮ В ПОЛЕ'); });
+  };
+  function go() {
+    var k = chatKey;
+    if (!k) {
+      var ph = d.querySelector('#rPh').value.trim();
+      if (keyOf(ph).length < 3) { toast('УКАЖИ НОМЕР ОТПРАВИТЕЛЯ'); return; }
+      k = ensureChat(ph).k;
+    }
+    if (receive(d.querySelector('#rTxt').value, k)) { closeModal(); if (cur === k) renderMsgs(); else openChat(k); }
+  }
+  d.querySelector('#rOk').onclick = go;
+}
+$('bRecv').onclick = function () { recvDialog(cur); };
+$('bRecvAll').onclick = function () { recvDialog(null); };
+
+/** Автоприём из «Команд» iOS: ...#in=<текст SMS>&from=<отправитель> */
+function handleHash() {
+  var h = location.hash;
+  if (h.indexOf('#in=') !== 0 || !codec) return;
+  var body = h.slice(4), from = '', p = body.indexOf('&from=');
+  if (p >= 0) { from = body.slice(p + 6); body = body.slice(0, p); }
+  var dec = function (s) { try { return decodeURIComponent(s); } catch (e) { return s; } };
+  body = dec(body); from = dec(from) || 'НЕИЗВЕСТНЫЙ';
+  history.replaceState(null, '', location.pathname);
+  var c = ensureChat(from);
+  if (receive(body, c.k)) openChat(c.k);
+}
+window.addEventListener('hashchange', handleHash);
+
+// ---------------- картинки ----------------
+$('bImg').onclick = function () { $('file').value = ''; $('file').click(); };
+$('file').onchange = function () {
+  var f = this.files && this.files[0]; if (!f) return;
+  report('LOADING "картинка"...');
+  var img = new Image(), url = URL.createObjectURL(f);
+  img.onload = function () {
+    var max = 512, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    var w = Math.max(1, Math.round(img.naturalWidth * sc)), h = Math.max(1, Math.round(img.naturalHeight * sc));
+    var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    var g = cv.getContext('2d'); g.drawImage(img, 0, 0, w, h);
+    var d = g.getImageData(0, 0, w, h).data, px = new Int32Array(w * h);
+    for (var i = 0; i < w * h; i++) px[i] = 0xFF000000 | (d[i * 4] << 16) | (d[i * 4 + 1] << 8) | d[i * 4 + 2];
+    URL.revokeObjectURL(url);
+    imageDialog(px, w, h);
+  };
+  img.onerror = function () { report('R Tape loading error: не картинка'); };
+  img.src = url;
+};
+var dlgState = { parts: 1, color: true, zx: false, fit: null, gen: 0 };
+function imageDialog(px, sw, sh) {
+  var d = modal('<h3>КАРТИНКА В ZX-SMS</h3><div class="pv"><canvas id="pvC"></canvas></div><div class="info" id="pvI">LOADING...</div>' +
+    '<h3>СКОЛЬКО SMS:</h3><div class="row" id="pvParts"></div>' +
+    '<div class="row"><button class="btn grow" id="pvCol"></button><button class="btn grow" id="pvZx">ZX-ВИД</button></div>' +
+    '<div class="row"><button class="btn b-mag grow" id="pvCancel">ОТМЕНА</button><button class="btn b-red grow" id="pvGo">ПУСК</button></div>');
+  var partsRow = d.querySelector('#pvParts');
+  [1, 2, 4, 8, 16].forEach(function (n) {
+    var b = document.createElement('button'); b.className = 'btn grow'; b.textContent = n;
+    b.onclick = function () { dlgState.parts = n; recompute(); }; partsRow.appendChild(b);
+  });
+  d.querySelector('#pvCol').onclick = function () { dlgState.color = !dlgState.color; recompute(); };
+  d.querySelector('#pvZx').onclick = function () { dlgState.zx = !dlgState.zx; recompute(); };
+  d.querySelector('#pvCancel').onclick = closeModal;
+  d.querySelector('#pvGo').onclick = function () {
+    var f = dlgState.fit; if (!f) return;
+    var c = DB.chats[cur], enc = codec.encodePicture(f);
+    var m = addMsg(c, { out: true, text: '[КАРТИНКА ' + f.w + 'x' + f.h + ']', status: 'ready', parts: enc.frames.length, plain: 0, kind: 1, data: bitsToB64(enc.stream), frames: enc.frames, ver: 3 });
+    picCache[m.id] = { type: 1, picture: f.preview };
+    closeModal(); renderMsgs();
+    report('0 OK, 0:1 — НАЖМИ «ОТПРАВИТЬ» В СООБЩЕНИЯХ');
+    sendFrames(c.phone, enc.frames);
+  };
+  function recompute() {
+    Array.prototype.forEach.call(partsRow.children, function (b) { b.className = 'btn grow ' + (+b.textContent === dlgState.parts ? 'b-sel' : 'b-black'); });
+    var cb = d.querySelector('#pvCol'); cb.textContent = dlgState.color ? 'ЦВЕТ' : 'Ч-Б'; cb.className = 'btn grow ' + (dlgState.color ? 'b-sel' : 'b-black');
+    d.querySelector('#pvZx').className = 'btn grow ' + (dlgState.zx ? 'b-sel' : 'b-black');
+    var go = d.querySelector('#pvGo'); go.disabled = true;
+    d.querySelector('#pvI').textContent = 'LOADING... ПОДБИРАЮ РАЗМЕР И КАЧЕСТВО';
+    var gen = ++dlgState.gen;
+    setTimeout(function () {
+      if (gen !== dlgState.gen) return;
+      var f = ZX.fitImage(px, sw, sh, dlgState.parts, dlgState.color);
+      dlgState.fit = f;
+      var info = d.querySelector('#pvI'), cv = d.querySelector('#pvC');
+      if (!f) { info.textContent = 'НЕ ВЛЕЗАЕТ — ВЫБЕРИ БОЛЬШЕ SMS'; return; }
+      pictureCanvas(f.preview, dlgState.zx, cv);
+      cv.classList.toggle('pix', dlgState.zx);
+      var q = f.psnr >= 27 ? 'ХОРОШЕЕ' : f.psnr >= 22 ? 'СРЕДНЕЕ' : f.psnr >= 17 ? 'ЭСКИЗ' : 'СИЛУЭТ';
+      info.textContent = 'ТАК УВИДИТ ПОЛУЧАТЕЛЬ:\n' + f.w + 'x' + f.h + ' ТОЧЕК • ' + f.bits + ' БИТ • ' + ZX.partsFor(f.bits) + ' SMS\nКАЧЕСТВО: ' + q + ' (' + f.psnr.toFixed(1) + ' дБ)';
+      info.style.whiteSpace = 'pre-wrap';
+      go.disabled = false;
+    }, 30);
+  }
+  recompute();
+}
+function viewer(p, parts) {
+  var zx = false;
+  function draw() {
+    var cv = pictureCanvas(p, zx, $('vcan'));
+    cv.classList.toggle('pix', zx);
+    $('vMode').textContent = zx ? 'ОБЫЧНЫЙ' : 'ZX-ЭКРАН';
+    $('vcap').textContent = p.w + 'x' + p.h + ' ТОЧЕК • ' + parts + ' SMS' + (zx ? ' • 2 ЦВЕТА НА КЛЕТКУ 8x8' : '');
+  }
+  $('vMode').onclick = $('vcan').onclick = function () { zx = !zx; draw(); };
+  $('vClose').onclick = function () { $('viewer').classList.remove('on'); };
+  $('vSave').onclick = function () {
+    var src = $('vcan'), out = document.createElement('canvas'), s = zx ? 4 : 2;
+    out.width = src.width * s; out.height = src.height * s;
+    var g = out.getContext('2d'); g.imageSmoothingEnabled = !zx; g.drawImage(src, 0, 0, out.width, out.height);
+    out.toBlob(function (b) {
+      var file = new File([b], 'zxsms_' + Date.now() + '.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(function () {});
+      else { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = file.name; a.click(); }
+    }, 'image/png');
+  };
+  draw();
+  $('viewer').classList.add('on');
+}
+
+// ---------------- записная книжка ZX ----------------
+function bookSeen(k, phone, name, platform, ver) {
+  var b = DB.book[k] || (DB.book[k] = { k: k, phone: phone, name: '', platform: -1, ver: 0, lastSeen: 0, zx: 0 });
+  b.zx = 1; b.lastSeen = Date.now();
+  if (ver) b.ver = ver;
+  if (platform >= 0) b.platform = platform;
+  if (name && !b.name) b.name = name;
+  if (!b.name && DB.chats[k] && DB.chats[k].name) b.name = DB.chats[k].name;
+}
+function renderBook() {
+  var list = Object.keys(DB.book).map(function (k) { return DB.book[k]; }).sort(function (a, b) { return (b.zx - a.zx) || (b.lastSeen - a.lastSeen); });
+  var el = $('bookList');
+  if (!list.length) { el.innerHTML = '<div class="empty">КНИГА ПУСТА<br><br>КОНТАКТ ПОЯВИТСЯ САМ, КОГДА<br>ОТ НЕГО ПРИДЁТ ZX-SMS<br>ИЛИ ВИЗИТКА (ВИЗ В ЧАТЕ)<br><br>ИЛИ ДОБАВЬ ВРУЧНУЮ</div>'; return; }
+  var pl = ['ANDROID', 'IPHONE', 'WEB'];
+  el.innerHTML = list.map(function (b) {
+    return '<div class="bk-item" data-k="' + esc(b.k) + '"><div style="flex:1;min-width:0"><div class="nm" style="font-size:12px">' + esc(b.name || b.phone) + '</div><div class="ls" style="font-size:8px;color:var(--cyan);margin-top:8px">' +
+      esc(b.phone) + (b.lastSeen ? ' • НА СВЯЗИ ' + time(b.lastSeen) : '') + (b.platform >= 0 ? ' • ' + pl[b.platform] : '') + (b.ver ? ' • v' + b.ver : '') +
+      '</div></div><div class="bk-tag" style="background:' + (b.zx ? 'var(--bgreen)' : 'var(--white)') + '">' + (b.zx ? 'ZX ✓' : '?') + '</div></div>';
+  }).join('');
+  Array.prototype.forEach.call(el.querySelectorAll('.bk-item'), function (it) {
+    var k = it.getAttribute('data-k');
+    it.onclick = function () {
+      var b = DB.book[k];
+      var d = modal('<h3>' + esc(b.name || b.phone) + '</h3><div class="item" data-a="w">НАПИСАТЬ</div><div class="item" data-a="r">ПЕРЕИМЕНОВАТЬ</div><div class="item" data-a="i">ПРИГЛАСИТЬ (ОБЫЧНАЯ SMS)</div><div class="item" data-a="d">УДАЛИТЬ ИЗ КНИГИ</div>');
+      Array.prototype.forEach.call(d.querySelectorAll('.item'), function (x) {
+        x.onclick = function () {
+          var a = x.getAttribute('data-a'); closeModal();
+          if (a === 'w') { var c = ensureChat(b.phone, b.name); save(); openChat(c.k); }
+          else if (a === 'r') {
+            var dd = modal('<h3>ИМЯ</h3><input id="bkN" value="' + esc(b.name || '') + '"><button class="btn b-green" id="bkOk">OK</button>');
+            dd.querySelector('#bkOk').onclick = function () { b.name = dd.querySelector('#bkN').value.trim(); if (DB.chats[k]) DB.chats[k].name = b.name; save(); closeModal(); renderBook(); };
+          } else if (a === 'i') invite(b.phone);
+          else { delete DB.book[k]; save(); renderBook(); }
+        };
+      });
+    };
+  });
+}
+function invite(phone) {
+  var t = 'Привет! Я пользуюсь ZX-SMS — чат через SMS без интернета, в одной SMS до 360 букв, картинки и голос. Скачать: покрова.рф/zxsms';
+  openSms(phone || '', t);
+}
+$('bBook').onclick = function () { show('s-book'); drawRainbow(document.querySelector('#s-book .rainbow')); renderBook(); };
+$('bkBack').onclick = function () { show('s-list'); renderList(); };
+$('bkInv').onclick = function () { invite(''); };
+$('bkAdd').onclick = function () {
+  var d = modal('<h3>ИМЯ:</h3><input id="bkName"><h3>НОМЕР:</h3><input id="bkPh" type="tel" placeholder="+7 978 ..."><button class="btn b-green" id="bkSave">СОХРАНИТЬ</button>');
+  d.querySelector('#bkSave').onclick = function () {
+    var ph = d.querySelector('#bkPh').value.trim();
+    if (keyOf(ph).length < 3) { toast('ВВЕДИ НОМЕР'); return; }
+    var k = keyOf(ph), b = DB.book[k] || (DB.book[k] = { k: k, phone: ph, name: '', platform: -1, ver: 0, lastSeen: 0, zx: 0 });
+    b.name = d.querySelector('#bkName').value.trim() || b.name;
+    save(); closeModal(); renderBook();
+  };
+};
+
+// ---------------- визитка ----------------
+$('bSm').onclick = function () {
+  var d = modal('<h3>СМАЙЛИКИ (~9 БУКВ КАЖДЫЙ)</h3><div class="smg">' + SMILES.map(function (r, i) {
+    return '<button data-i="' + i + '"><img src="' + smileSrc(i) + '">' + esc(r[0]) + '</button>';
+  }).join('') + '</div><button class="btn b-mag" id="smX" style="margin-top:10px">ОТМЕНА</button>');
+  d.querySelector('#smX').onclick = closeModal;
+  Array.prototype.forEach.call(d.querySelectorAll('.smg button'), function (b) {
+    b.onclick = function () {
+      var code = SMILES[+b.getAttribute('data-i')][0], t = $('inp'), v = t.value;
+      var a = t.selectionStart == null ? v.length : t.selectionStart, e = t.selectionEnd == null ? v.length : t.selectionEnd;
+      var pre = a > 0 && !/\s/.test(v.charAt(a - 1)) ? ' ' : '', post = e < v.length && !/\s/.test(v.charAt(e)) ? ' ' : '';
+      t.value = v.slice(0, a) + pre + code + post + v.slice(e);
+      var pos = a + pre.length + code.length + post.length;
+      closeModal();
+      t.focus(); try { t.setSelectionRange(pos, pos); } catch (x) {}
+      t.dispatchEvent(new Event('input'));
+    };
+  });
+};
+$('bViz').onclick = function () {
+  var d = modal('<h3>ВИЗИТКА ZX (1 SMS)</h3><div class="txt">СОБЕСЕДНИК ПОЛУЧИТ ВАШЕ ИМЯ И ОТМЕТКУ, ЧТО У ВАС ZX-SMS — ВЫ ПОЯВИТЕСЬ В ЕГО ЗАПИСНОЙ КНИЖКЕ.</div>' +
+    '<input id="vzN" placeholder="Как вас подписать" value="' + esc(DB.prefs.myName || '') + '"><div class="row"><button class="btn b-mag grow" id="vzC">ОТМЕНА</button><button class="btn b-red grow" id="vzOk">ПУСК</button></div>');
+  d.querySelector('#vzC').onclick = closeModal;
+  d.querySelector('#vzOk').onclick = function () {
+    var n = d.querySelector('#vzN').value.trim(); if (!n) return;
+    DB.prefs.myName = n; save(); closeModal();
+    sendEncoded(codec.encodeBeacon(n, isIOS ? ZX.PLATFORM_IPHONE : ZX.PLATFORM_WEB), { text: n, plain: 0, kind: 4 });
+  };
+};
+
+// ---------------- формулы ----------------
+var FX_KEYS = [['sin', 'sin()', 1], ['cos', 'cos()', 1], ['tg', 'tg()', 1], ['ctg', 'ctg()', 1], ['log', 'log(, )', 3], ['ln', 'ln()', 1],
+  ['√', 'sqrt()', 1], ['ⁿ√', 'root(3, )', 1], ['x²', '^2', 0], ['xⁿ', '^()', 1], ['x₁', '_', 0], ['a/b', '()/()', 4],
+  ['π', 'pi', 0], ['α', 'alpha', 0], ['β', 'beta', 0], ['γ', 'gamma', 0], ['Δ', 'Delta', 0], ['∞', 'inf', 0],
+  ['(', '(', 0], [')', ')', 0], ['=', '=', 0], ['±', '+-', 0], ['≤', '<=', 0], ['≥', '>=', 0],
+  ['∫', 'int(0, 1,  dx)', 4], ['Σ', 'sum(i=1, n, )', 1], ['lim', 'lim(x->0, )', 1], ['|x|', 'abs()', 1], ['°', 'deg', 0], ['⌫', '', 0],
+  ['·', '*', 0], ['≠', '!=', 0], ['≈', '~=', 0], ['→', '->', 0], [',', ', ', 0], ['x', 'x', 0]];
+$('bFx').onclick = function () {
+  var keys = FX_KEYS.map(function (k, i) {
+    var bg = k[0] === '⌫' ? 'var(--red);color:#fff' : (i < 12 ? 'var(--cyan)' : i < 18 ? 'var(--white)' : 'var(--yellow)');
+    return '<button data-i="' + i + '" style="background:' + bg + '">' + esc(k[0]) + '</button>';
+  }).join('');
+  var d = modal('<h3>ФОРМУЛА В ZX-SMS</h3><div class="fxpv" id="fxPv"></div><div class="info" id="fxI"></div>' +
+    '<input id="fxIn" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="font-family:monospace;font-size:16px" placeholder="sin(x)^2+cos(x)^2=1" value="' + esc(DB.prefs.lastFormula || '') + '">' +
+    '<div class="keys">' + keys + '</div>' +
+    '<div class="row"><button class="btn b-mag grow" id="fxC">ОТМЕНА</button><button class="btn b-red grow" id="fxGo">ПУСК</button></div>' +
+    '<div class="txt" style="font-size:7px">ЗАПИСЬ: a/b дробь • x^2 степень • x_1 индекс • sqrt(x) корень • pi, alpha • int(0, 1, x dx) • sum(i=1, n, i) • lim(x->0, f)</div>');
+  var inp = d.querySelector('#fxIn');
+  function upd() {
+    var f = inp.value.trim(), pv = d.querySelector('#fxPv'), info = d.querySelector('#fxI');
+    pv.innerHTML = '';
+    DB.prefs.lastFormula = inp.value; save();
+    if (!f) { info.textContent = 'НАБЕРИ ФОРМУЛУ КНОПКАМИ ИЛИ С КЛАВИАТУРЫ'; d.querySelector('#fxGo').disabled = true; return; }
+    pv.appendChild(ZXMath.toCanvas(f, 24, '#000', null));
+    var bits = codec.formulaBitLength(f), parts = ZX.partsFor(bits);
+    info.style.whiteSpace = 'pre-wrap';
+    info.textContent = 'ZX: ' + parts + ' SMS • ' + bits + ' БИТ  │  ОБЫЧНОЙ SMS: ' + ZX.plainSmsCount(f) + '\nПОЛУЧАТЕЛЬ УВИДИТ ТАК ЖЕ';
+    d.querySelector('#fxGo').disabled = parts > ZX.MAX_PARTS;
+  }
+  inp.addEventListener('input', upd);
+  Array.prototype.forEach.call(d.querySelectorAll('.keys button'), function (b) {
+    b.onclick = function () {
+      var k = FX_KEYS[+b.getAttribute('data-i')], s0 = inp.selectionStart || 0, s1 = inp.selectionEnd || 0, v = inp.value;
+      if (k[0] === '⌫') {
+        if (s1 > s0) inp.value = v.slice(0, s0) + v.slice(s1), inp.setSelectionRange(s0, s0);
+        else if (s0 > 0) { inp.value = v.slice(0, s0 - 1) + v.slice(s0); inp.setSelectionRange(s0 - 1, s0 - 1); }
+      } else {
+        inp.value = v.slice(0, s0) + k[1] + v.slice(s1);
+        var pos = s0 + k[1].length - k[2];
+        inp.setSelectionRange(pos, pos);
+      }
+      upd();
+    };
+  });
+  d.querySelector('#fxC').onclick = closeModal;
+  d.querySelector('#fxGo').onclick = function () {
+    var f = inp.value.trim(); if (!f) return;
+    DB.prefs.lastFormula = ''; save(); closeModal();
+    sendEncoded(codec.encodeFormula(f), { text: f, plain: ZX.plainSmsCount(f), kind: 2 });
+  };
+  upd();
+};
+
+// ---------------- голос (Codec2 в WebAssembly) ----------------
+var audioCtx = null;
+function actx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+/** Понижение частоты до 8000 Гц с фильтром (как VoiceIO.to8k на Android). */
+function to8k(x, rate) {
+  var ratio = rate / 8000, taps = Math.ceil(ratio * 4) | 1, h = [], sum = 0, fc = 0.45 / ratio, i;
+  for (i = 0; i < taps; i++) {
+    var m = i - (taps >> 1), sinc = m === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * m) / (Math.PI * m);
+    h.push(sinc * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (taps - 1)))); sum += h[i];
+  }
+  var n = Math.floor(x.length / ratio), out = new Int16Array(n);
+  for (var k = 0; k < n; k++) {
+    var c = Math.floor(k * ratio), acc = 0;
+    for (i = 0; i < taps; i++) { var j = c + i - (taps >> 1); if (j >= 0 && j < x.length) acc += x[j] * h[i]; }
+    out[k] = Math.max(-32768, Math.min(32767, Math.round(acc / sum * 32767)));
+  }
+  return out;
+}
+function condition(pcm) {
+  var x = new Float64Array(pcm.length), pi = 0, po = 0, peak = 1, i;
+  for (i = 0; i < pcm.length; i++) { var y = 0.925 * (po + pcm[i] - pi); pi = pcm[i]; po = y; x[i] = y; peak = Math.max(peak, Math.abs(y)); }
+  var g = Math.min(8, 22000 / peak), out = new Int16Array(pcm.length);
+  for (i = 0; i < pcm.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(x[i] * g)));
+  return out;
+}
+function prepareVoice(pcm8k, mode) {
+  var p = condition(ZX.trimSilence(pcm8k));
+  var frames = Codec2.encode(ZX.VOICE.CODEC2_MODE[mode], p);
+  if (frames.length > ZX.VOICE.MAX_FRAMES) frames = frames.slice(0, ZX.VOICE.MAX_FRAMES);
+  var budget = ZX.MAX_PARTS * ZX.PAYLOAD_BITS, truncated = false;
+  for (;;) {
+    var v = { mode: mode, frames: frames }, s = codec.voiceStream(v);
+    if (s.n <= budget || frames.length <= 1) return { voice: v, stream: s, bits: s.n, parts: ZX.partsFor(s.n), seconds: frames.length * 0.04, truncated: truncated };
+    truncated = true;
+    frames = frames.slice(0, Math.floor(frames.length * budget / s.n) - 2);
+  }
+}
+var playing = null;
+function playVoice(v) {
+  Codec2.load().then(function () {
+    var pcm = Codec2.decode(ZX.VOICE.CODEC2_MODE[v.mode], v.frames), ctx = actx(), rate = ctx.sampleRate;
+    var n = Math.floor(pcm.length * rate / 8000), buf = ctx.createBuffer(1, n, rate), d = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) { var t = i * 8000 / rate, j = Math.floor(t), a = t - j; d[i] = ((pcm[j] || 0) * (1 - a) + (pcm[j + 1] || 0) * a) / 32768; }
+    if (playing) try { playing.stop(); } catch (e) {}
+    var src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start();
+    playing = src;
+    report('▶ ' + (v.frames.length * 0.04).toFixed(1) + ' с');
+  }).catch(function () { toast('ГОЛОСОВОЙ КОДЕК НЕ ЗАГРУЗИЛСЯ'); });
+}
+$('bMic').onclick = function () {
+  var mode = DB.prefs.voiceMode === 0 ? 0 : 1, stream = null, node = null, chunks = [], rate = 0, recording = false, prep = null, pcm8 = null, t0 = 0, timer = null;
+  var d = modal('<h3>ГОЛОСОВОЕ В ZX-SMS</h3><div class="pv" id="vScr" style="height:120px;color:var(--bgreen);font-size:14px;text-align:center;white-space:pre-wrap;line-height:1.6">НАЖМИ ЗАПИСЬ\nИ ГОВОРИ</div>' +
+    '<div class="info" id="vInf"></div><button class="btn b-red" id="vRec">● ЗАПИСЬ</button>' +
+    '<div class="row"><button class="btn grow" id="vEco">ЭКОНОМ<br>700 бит/с</button><button class="btn grow" id="vClr">ЧЁТКО<br>1300 бит/с</button></div>' +
+    '<button class="btn b-cyan" id="vPlay" disabled>▶ ПРОСЛУШАТЬ (КАК У ПОЛУЧАТЕЛЯ)</button>' +
+    '<div class="row"><button class="btn b-mag grow" id="vC">ОТМЕНА</button><button class="btn b-red grow" id="vGo" disabled>ПУСК</button></div>');
+  var scr = d.querySelector('#vScr'), inf = d.querySelector('#vInf');
+  function modes() {
+    d.querySelector('#vEco').className = 'btn grow ' + (mode === 0 ? 'b-sel' : 'b-black');
+    d.querySelector('#vClr').className = 'btn grow ' + (mode === 1 ? 'b-sel' : 'b-black');
+    inf.textContent = mode === 0 ? 'ЭКОНОМ: ~1,4 С РЕЧИ НА 1 SMS, ДО ~45 С' : 'ЧЁТКО: ~0,9 С РЕЧИ НА 1 SMS, ДО ~30 С';
+  }
+  function encode() {
+    if (!pcm8) return;
+    scr.textContent = 'СЖИМАЮ...';
+    Codec2.load().then(function () {
+      prep = prepareVoice(pcm8, mode);
+      var per = prep.seconds / Math.max(1e-9, prep.bits / ZX.PAYLOAD_BITS);
+      scr.textContent = prep.seconds.toFixed(1) + ' С РЕЧИ\n' + prep.parts + ' SMS';
+      inf.style.whiteSpace = 'pre-wrap';
+      inf.textContent = 'БЕЗ ПАУЗ • ' + prep.bits + ' БИТ • ' + per.toFixed(2) + ' С НА SMS' + (prep.truncated ? '\nОБРЕЗАНО ДО 32 SMS — ГОВОРИ КОРОЧЕ' : '');
+      d.querySelector('#vPlay').disabled = false;
+      d.querySelector('#vGo').disabled = prep.seconds < 0.1;
+    }).catch(function () { scr.textContent = 'КОДЕК НЕ ЗАГРУЗИЛСЯ'; });
+  }
+  function stopRec() {
+    recording = false; clearInterval(timer);
+    try { node.disconnect(); } catch (e) {}
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    var n = 0; chunks.forEach(function (c) { n += c.length; });
+    var all = new Float32Array(n), o = 0; chunks.forEach(function (c) { all.set(c, o); o += c.length; });
+    pcm8 = to8k(all, rate);
+    d.querySelector('#vRec').textContent = '● ЗАПИСАТЬ ЗАНОВО';
+    encode();
+  }
+  d.querySelector('#vRec').onclick = function () {
+    if (recording) { stopRec(); return; }
+    var ctx = actx();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('МИКРОФОН НЕДОСТУПЕН (НУЖЕН HTTPS)'); return; }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }).then(function (st) {
+      stream = st; chunks = []; rate = ctx.sampleRate; recording = true; t0 = Date.now();
+      var src = ctx.createMediaStreamSource(st);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = function (e) {
+        if (!recording) return;
+        var c = e.inputBuffer.getChannelData(0);
+        chunks.push(new Float32Array(c));
+        var peak = 0; for (var i = 0; i < c.length; i += 8) peak = Math.max(peak, Math.abs(c[i]));
+        var bar = ''; for (var j = 0; j < 12; j++) bar += j < peak * 18 ? '█' : '░';
+        scr.textContent = '● ЗАПИСЬ ' + ((Date.now() - t0) / 1000).toFixed(1) + ' С\n' + bar;
+      };
+      src.connect(node); node.connect(ctx.destination);
+      d.querySelector('#vRec').textContent = '■ СТОП';
+      d.querySelector('#vGo').disabled = true; d.querySelector('#vPlay').disabled = true;
+      timer = setInterval(function () { if (Date.now() - t0 > 60000) stopRec(); }, 250);
+    }).catch(function () { toast('НЕТ ДОСТУПА К МИКРОФОНУ'); });
+  };
+  d.querySelector('#vEco').onclick = function () { mode = 0; DB.prefs.voiceMode = 0; save(); modes(); encode(); };
+  d.querySelector('#vClr').onclick = function () { mode = 1; DB.prefs.voiceMode = 1; save(); modes(); encode(); };
+  d.querySelector('#vPlay').onclick = function () { if (prep) playVoice(prep.voice); };
+  d.querySelector('#vC').onclick = function () { if (recording) stopRec(); closeModal(); };
+  d.querySelector('#vGo').onclick = function () {
+    if (!prep) return;
+    var enc = ZX.pack(prep.stream.bits, prep.stream.n);
+    closeModal();
+    sendEncoded(enc, { text: prep.seconds.toFixed(1) + ' с', plain: 0, kind: 3, data: bitsToB64(enc.stream), ver: 3 });
+  };
+  modes();
+  Codec2.load().catch(function () {});
+};
+
+// ---------------- МЕНЮ ----------------
+$('bMenu').onclick = function () {
+  var d = modal('<h3>ZX-SMS v' + APP_VERSION + '</h3>' +
+    '<div class="item" data-a="auto">АВТОПРИЁМ НА IPHONE</div>' +
+    '<div class="item" data-a="font">ШРИФТ СООБЩЕНИЙ: ' + (DB.prefs.pixel ? 'ZX (ПИКСЕЛЬ)' : 'ОБЫЧНЫЙ') + '</div>' +
+    '<div class="item" data-a="test">ТЕСТ СЖАТИЯ</div>' +
+    '<div class="item" data-a="update">ПРОВЕРИТЬ ОБНОВЛЕНИЕ</div>' +
+    '<div class="item" data-a="about">КАК ЭТО РАБОТАЕТ</div>' +
+    '<div class="item" data-a="donate" style="color:#FF00FF">♥ ПОДДЕРЖАТЬ АВТОРА</div>');
+  Array.prototype.forEach.call(d.querySelectorAll('.item'), function (it) {
+    it.onclick = function () {
+      var a = it.getAttribute('data-a');
+      if (a === 'font') { DB.prefs.pixel = !DB.prefs.pixel; save(); closeModal(); toast('0 OK, 0:1'); }
+      else if (a === 'test') testDialog();
+      else if (a === 'about') aboutDialog();
+      else if (a === 'auto') autoDialog();
+      else if (a === 'update') { closeModal(); checkUpdate(true); }
+      else if (a === 'donate') donateDialog();
+    };
+  });
+};
+function testDialog() {
+  var s = 'Привет! Связи почти нет, пишу через ZX-SMS. Мы дома, у нас всё спокойно, свет дали час назад. Завтра в 10:00 встречаемся у собора, возьми документы и зарядку для телефона. Перезвони, когда сможешь.';
+  var t0 = performance.now(), e = codec.encodeText(s), back = codec.decodeFrames(e.frames).text, ms = Math.round(performance.now() - t0);
+  var d = modal('<div class="txt" style="color:var(--bgreen)">ТЕКСТ: ' + s.length + ' символов\nСЖАТО: ' + e.bits + ' бит (' + (e.bits / s.length).toFixed(2) + ' бит/символ)\n\nZX-SMS: ' +
+    e.frames.length + ' SMS\nОБЫЧНАЯ SMS: ' + ZX.plainSmsCount(s) + ' SMS\n\nПРОВЕРКА РАСШИФРОВКИ: ' + (back === s ? '0 OK' : 'ОШИБКА') + ' (' + ms + ' мс)\n\nКАДР ДЛЯ ОПЕРАТОРА:\n' + esc(e.frames[0]) +
+    '</div><button class="btn b-green" id="tOk">OK</button>');
+  d.querySelector('#tOk').onclick = closeModal;
+}
+var DONATE_URL = 'https://yoomoney.ru/to/410013144940108/0';
+function donateDialog() {
+  var d = modal('<h3>♥ ПОДДЕРЖАТЬ АВТОРА</h3><div class="txt">ZX-SMS БЕСПЛАТНОЕ, БЕЗ РЕКЛАМЫ И РЕГИСТРАЦИИ — И ТАКИМ ОСТАНЕТСЯ.\n\n' +
+    'ЕСЛИ ПРИЛОЖЕНИЕ ВЫРУЧИЛО ВАС БЕЗ ИНТЕРНЕТА — МОЖНО ПОДДЕРЖАТЬ АВТОРА: ЭТО ВРЕМЯ НА НОВЫЕ ФУНКЦИИ И ОПЛАТУ САЙТА.\n\n' +
+    'ОТКРОЕТСЯ СТРАНИЦА ЮMONEY. СУММУ ВЫБИРАЕТЕ САМИ.\n\nСПАСИБО! GeX, г. СЕВАСТОПОЛЬ</div>' +
+    '<div class="row"><button class="btn b-black grow" id="dnNo">ПОЗЖЕ</button><a class="btn b-mag grow" id="dnGo" href="' + DONATE_URL + '" target="_blank" rel="noopener">ОТКРЫТЬ ЮMONEY</a></div>');
+  d.querySelector('#dnNo').onclick = closeModal;
+  d.querySelector('#dnGo').onclick = function () { setTimeout(closeModal, 300); };
+}
+function aboutDialog() {
+  var d = modal('<div class="txt">Кириллическая SMS вмещает всего 70 символов (UCS-2), латинская — 160 (GSM-7).\n\n' +
+    'ZX-SMS сжимает текст арифметическим кодером с моделью русского языка (~3 бита на букву вместо 16) и упаковывает биты в 158 латинских символов + метка «ZX». ' +
+    'В одной SMS — 300–360 русских букв.\n\nКАРТИНКИ: кнопка IMG. Автоуменьшатор подбирает размер и качество под 1, 2, 4 или 8 SMS.\n\n' +
+    'НА IPHONE: система не даёт приложениям отправлять и читать SMS сами. Поэтому ZX-SMS готовит текст и открывает «Сообщения» — нажми «Отправить». ' +
+    'Принятую SMS скопируй и нажми ПРИЁМ (или настрой автоприём через «Команды»).\n\n' +
+    'Совместимо с Android-версией ZX-SMS (протокол v3, читает и v2).\n\nSMS не шифруются.\n\nГолосовой кодек — Codec2 (LGPL 2.1, David Rowe и др.).\n\nПриложение создал GeX, г. Севастополь, 2026</div><button class="btn b-green" id="aOk">OK</button>');
+  d.querySelector('#aOk').onclick = closeModal;
+}
+function autoDialog() {
+  var url = location.origin + location.pathname;
+  var d = modal('<h3>АВТОПРИЁМ ЧЕРЕЗ «КОМАНДЫ»</h3><div class="txt">' +
+    '1. Открой «Команды» → «Автоматизация» → «+» → «Сообщение».\n' +
+    '2. «Сообщение содержит»: ZX. Выбери «Запускать сразу».\n' +
+    '3. Действия по порядку:\n' +
+    '   • «Кодировать URL» — вход: «Сообщение»\n' +
+    '   • «Текст»: ' + esc(url) + '#in=[Закодированный URL]&from=[Отправитель]\n' +
+    '   • «Открыть URL» — вход: «Текст»\n\n' +
+    'Ссылка откроется в Safari и расшифрует сообщение сама.\n\n' +
+    'ВАЖНО: на iPhone приложение с экрана «Домой» и Safari хранят переписку раздельно. ' +
+    'Для автоприёма пользуйся ZX-SMS из Safari, либо вместо «Открыть URL» поставь «Скопировать в буфер» + уведомление и потом нажми ПРИЁМ.</div>' +
+    '<button class="btn b-cyan" id="auCopy">КОПИРОВАТЬ АДРЕС</button><button class="btn b-green" id="auOk">OK</button>');
+  d.querySelector('#auCopy').onclick = function () { copy(url + '#in='); };
+  d.querySelector('#auOk').onclick = closeModal;
+}
+function checkUpdate(manual) {
+  fetch('../version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
+    var remote = v.webVersion || '';
+    if (remote && remote !== APP_VERSION) {
+      toast('ОБНОВЛЯЮ ДО ' + remote + '...');
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('update');
+      setTimeout(function () { location.reload(); }, 1500);
+    } else if (manual) toast('0 OK — У ТЕБЯ ПОСЛЕДНЯЯ ВЕРСИЯ ' + APP_VERSION);
+  }).catch(function () { if (manual) toast('НЕТ СВЯЗИ С ПОКРОВА.РФ (НУЖЕН ИНТЕРНЕТ)'); });
+}
+
+// ---------------- старт ----------------
+load();
+$('ver').textContent = 'ЧАТ БЕЗ ИНТЕРНЕТА • v' + APP_VERSION + ' • GeX';
+if (isIOS && !standalone) $('installHint').style.display = 'block';
+show('s-list');
+renderList();
+requestAnimationFrame(function () { drawRainbow(document.querySelector('#s-list .rainbow')); });
+Promise.all([fetch('corpus.txt').then(function (r) { return r.text(); }), fetch('formulas.txt').then(function (r) { return r.text(); })]).then(function (t) {
+  codec = new ZX.Codec(t[0], t[1]);
+  updateStats();
+  handleHash();
+}).catch(function () { toast('R Tape loading error: нет corpus.txt'); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+setTimeout(function () { checkUpdate(false); }, 4000);
+</script>
+</body>
+</html>

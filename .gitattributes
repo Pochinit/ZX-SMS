@@ -1,0 +1,15 @@
+* text=auto eol=lf
+
+# Корпуса моделей — часть протокола: побайтно, без преобразования концов строк
+android/assets/corpus.txt   -text
+android/assets/formulas.txt -text
+web/app/corpus.txt          -text
+web/app/formulas.txt        -text
+
+*.sh    text eol=lf
+*.png   binary
+*.ttf   binary
+*.so    binary
+*.wasm  binary
+*.gz    binary
+*.jks   binary

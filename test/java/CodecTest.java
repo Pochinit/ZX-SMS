@@ -1,0 +1,272 @@
+import ru.pokrova.zxsms.ZxCodec;
+import ru.pokrova.zxsms.ZxImage;
+import ru.pokrova.zxsms.ZxVoice;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Тесты кодека ZX-SMS без зависимостей (JUnit не нужен — проект собирается без Gradle).
+ *
+ * <pre>
+ *   java CodecTest                     — все проверки, код возврата 1 при ошибке
+ *   java CodecTest --emit файл.tsv     — плюс записать кадры для перекрёстной проверки JavaScript
+ *   java CodecTest --verify файл.tsv   — расшифровать кадры, которые закодировал JavaScript
+ * </pre>
+ *
+ * Формат файла: по строке на сообщение, поля через TAB:
+ * {@code тип  ожидаемое(base64 UTF-8)  кадр1|кадр2|...}.
+ * Для картинок и голоса «ожидаемое» — отпечаток результата (см. {@link #fingerprint}).
+ */
+public final class CodecTest {
+    private static final Path ASSETS = Paths.get(System.getProperty("zx.assets", "android/assets"));
+    private static int passed, failed;
+
+    private static final String[] TEXTS = {
+            "",
+            "Да",
+            "Привет! Я уже на месте, жду тебя возле магазина. Перезвони, когда освободишься, связи почти нет.",
+            "Мы с детьми гуляли по набережной, потом зашли в музей. Погода отличная, но ветер сильный.",
+            "Hello from ZX-SMS 😀 эмодзи тоже проходят! Цена 1500₽, тел. +7 978 000-11-22",
+            "Строка один\nСтрока два\n\nи «кавычки» — тире… №5 {скобки} [и] ~ ^ | \\",
+            "спасибо:) <3 (y) XD :'( >:(",
+    };
+
+    private CodecTest() {
+    }
+
+    public static void main(String[] args) throws Exception {
+        ZxCodec c = new ZxCodec(read("corpus.txt"), read("formulas.txt"));
+        if (args.length == 2 && args[0].equals("--verify")) {
+            verify(c, Paths.get(args[1]));
+        } else {
+            unit(c);
+            if (args.length == 2 && args[0].equals("--emit")) emit(c, Paths.get(args[1]));
+        }
+        System.out.printf("%nИТОГО: %d прошло, %d с ошибкой%n", passed, failed);
+        System.exit(failed == 0 ? 0 : 1);
+    }
+
+    // ---------------------------------------------------------------- проверки
+
+    private static void unit(ZxCodec c) throws IOException {
+        section("Текст: туда и обратно, части в любом порядке");
+        for (String s : TEXTS) {
+            ZxCodec.Encoded e = c.encode(s);
+            List<String> rev = new ArrayList<>(e.frames);
+            Collections.reverse(rev);
+            check(c.decode(e.frames).equals(ZxCodec.normalize(s)) && c.decode(rev).equals(ZxCodec.normalize(s)),
+                    "«" + preview(s) + "» → " + e.frames.size() + " SMS");
+            for (String f : e.frames) check(f.length() == 160 && f.startsWith("ZX"), "кадр 160 знаков и начинается с ZX");
+        }
+
+        section("Ёмкость");
+        String narrative = "Сегодня был длинный день, мы ездили в город за продуктами, потом чинили забор и красили калитку. "
+                + "Вечером пришли соседи, пили чай и разговаривали о жизни, о детях и о том, что зима будет холодной. ";
+        StringBuilder sb = new StringBuilder();
+        while (sb.length() < 3000) sb.append(narrative);
+        int lo = 0, hi = 3000;
+        while (lo < hi) {
+            int m = (lo + hi + 1) / 2;
+            if (c.encode(sb.substring(0, m)).frames.size() == 1) lo = m;
+            else hi = m - 1;
+        }
+        check(lo >= 300, "в одну SMS помещается " + lo + " русских букв (нужно ≥ 300)");
+        String big = sb.substring(0, 2500);
+        ZxCodec.Encoded e = c.encode(big);
+        check(c.decode(e.frames).equals(big) && e.frames.size() < ZxCodec.plainSmsCount(big) / 3,
+                "2500 знаков: " + e.frames.size() + " ZX-SMS вместо " + ZxCodec.plainSmsCount(big));
+
+        section("Целостность кадра (CRC-8)");
+        String f = e.frames.get(0);
+        int broken = 0;
+        for (int i = 2; i < f.length(); i++) {
+            char ch = f.charAt(i), repl = ch == 'A' ? 'B' : 'A';
+            if (ZxCodec.parseFrame(f.substring(0, i) + repl + f.substring(i + 1)) == null) broken++;
+        }
+        // CRC-8 пропускает случайную порчу с вероятностью 1/256 — требуем ≥ 98 %
+        check(broken * 100 >= (f.length() - 2) * 98, "замена одного знака обнаружена в " + broken + " из " + (f.length() - 2) + " позиций");
+        check(ZxCodec.parseFrame("ZX" + f.substring(3)) == null, "укороченный кадр отвергнут");
+
+        section("Поиск кадров в склеенном тексте (iPhone, буфер обмена)");
+        ZxCodec.Encoded many = c.encode(wordSalad(c, 4));
+        String glued = "мусор " + String.join("", many.frames.subList(0, 3)) + "\nещё мусор\n" + many.frames.get(3);
+        check(ZxCodec.findFrames(glued).size() == 4, "4 кадра найдены среди постороннего текста");
+        List<String> shuffled = new ArrayList<>(many.frames);
+        Collections.shuffle(shuffled, new Random(7));
+        check(c.decode(shuffled).equals(c.decode(many.frames)), "части в случайном порядке: " + many.frames.size() + " SMS");
+
+        section("Формулы: все строки formulas.txt");
+        int ok = 0, total = 0;
+        for (String line : read("formulas.txt").split("\n")) {
+            String s = line.trim();
+            if (s.isEmpty()) continue;
+            total++;
+            ZxCodec.Content ct = c.decodeFrames(c.encodeFormula(s).frames);
+            if (ct.type == ZxCodec.TYPE_FORMULA && s.equals(ct.text)) ok++;
+        }
+        check(ok == total, ok + " из " + total + " формул");
+
+        section("Визитка");
+        ZxCodec.Content b = c.decodeFrames(c.encodeBeacon("GeX, Севастополь", ZxCodec.PLATFORM_IPHONE).frames);
+        check(b.type == ZxCodec.TYPE_BEACON && "GeX, Севастополь".equals(b.text) && b.platform == ZxCodec.PLATFORM_IPHONE, "имя и платформа");
+
+        section("Картинки");
+        for (int parts = 1; parts <= 3; parts++) {
+            for (boolean color : new boolean[]{true, false}) {
+                ZxImage.Fit fit = ZxCodec.fitImage(testImage(), 160, 120, parts, color);
+                ZxCodec.Encoded pe = c.pack(fit.stream);
+                ZxCodec.Content pc = c.decodeFrames(pe.frames);
+                check(pe.frames.size() <= parts && pc.type == ZxCodec.TYPE_IMAGE && pc.picture.w == fit.w && pc.picture.h == fit.h,
+                        (color ? "цвет" : "ч/б") + ", бюджет " + parts + " SMS → " + fit.w + "x" + fit.h + ", " + pe.frames.size() + " SMS");
+            }
+        }
+
+        section("Голос (контейнер Codec2, без самого кодека)");
+        for (int mode = 0; mode <= 1; mode++) {
+            ZxVoice.Voice v = testVoice(mode, 60);
+            ZxCodec.Content vc = c.decodeFrames(c.pack(c.voiceStream(v)).frames);
+            boolean same = vc.type == ZxCodec.TYPE_VOICE && vc.voice.mode == mode && vc.voice.frames.length == v.frames.length;
+            for (int i = 0; same && i < v.frames.length; i++) same = Arrays.equals(v.frames[i], vc.voice.frames[i]);
+            check(same, "режим " + (mode == 0 ? "700C" : "1300") + ", " + v.frames.length + " кадров по 40 мс");
+        }
+    }
+
+    // ------------------------------------------------- перекрёстная проверка с JavaScript
+
+    /** Записать кадры всех типов, чтобы их расшифровал zxcodec.js. */
+    private static void emit(ZxCodec c, Path out) throws IOException {
+        List<String> lines = new ArrayList<>();
+        for (String s : TEXTS) lines.add(row("text", ZxCodec.normalize(s), c.encode(s).frames));
+        lines.add(row("formula", "x = (-b ± sqrt(b^2 - 4ac))/(2a)", c.encodeFormula("x = (-b ± sqrt(b^2 - 4ac))/(2a)").frames));
+        lines.add(row("beacon", "0:GeX", c.encodeBeacon("GeX", ZxCodec.PLATFORM_ANDROID).frames));
+        ZxCodec.Encoded pe = c.pack(ZxCodec.fitImage(testImage(), 160, 120, 2, true).stream);
+        lines.add(row("image", fingerprint(c.decodeFrames(pe.frames)), pe.frames));
+        ZxCodec.Encoded ve = c.pack(c.voiceStream(testVoice(1, 40)));
+        lines.add(row("voice", fingerprint(c.decodeFrames(ve.frames)), ve.frames));
+        Files.createDirectories(out.toAbsolutePath().getParent());
+        Files.write(out, lines, StandardCharsets.UTF_8);
+        System.out.println("\nКадры для JavaScript: " + out + " (" + lines.size() + " сообщений)");
+    }
+
+    /** Расшифровать кадры, закодированные в JavaScript, и сравнить с ожидаемым. */
+    private static void verify(ZxCodec c, Path in) throws IOException {
+        section("Java расшифровывает кадры JavaScript");
+        for (String line : Files.readAllLines(in, StandardCharsets.UTF_8)) {
+            if (line.isEmpty()) continue;
+            String[] p = line.split("\t", -1);
+            String expected = new String(Base64.getDecoder().decode(p[1]), StandardCharsets.UTF_8);
+            List<String> frames = Arrays.asList(p[2].split("\\|"));
+            ZxCodec.Content ct = c.decodeFrames(frames);
+            String got;
+            switch (p[0]) {
+                case "beacon":
+                    got = ct.platform + ":" + ct.text;
+                    break;
+                case "image":
+                case "voice":
+                    got = fingerprint(ct);
+                    break;
+                default:
+                    got = ct.text;
+            }
+            check(expected.equals(got), p[0] + " «" + preview(expected) + "»");
+        }
+    }
+
+    private static String row(String type, String expected, List<String> frames) {
+        return type + "\t" + Base64.getEncoder().encodeToString(expected.getBytes(StandardCharsets.UTF_8)) + "\t" + String.join("|", frames);
+    }
+
+    /** Отпечаток картинки или голоса: размеры и FNV-1a по пикселям / байтам кадров. */
+    static String fingerprint(ZxCodec.Content ct) {
+        long h = 0xcbf29ce484222325L;
+        if (ct.type == ZxCodec.TYPE_IMAGE) {
+            for (int px : ct.picture.argb) h = (h ^ (px & 0xFFFFFFFFL)) * 0x100000001b3L;
+            return "image:" + ct.picture.w + "x" + ct.picture.h + ":" + Long.toHexString(h);
+        }
+        for (byte[] fr : ct.voice.frames) for (byte x : fr) h = (h ^ (x & 0xFF)) * 0x100000001b3L;
+        return "voice:" + ct.voice.mode + ":" + ct.voice.frames.length + ":" + Long.toHexString(h);
+    }
+
+    // ---------------------------------------------------------------- данные
+
+    /** Разнородный текст из слов корпуса (плохо сжимается): не меньше parts кадров. */
+    static String wordSalad(ZxCodec c, int parts) throws IOException {
+        String[] words = read("corpus.txt").split("\\s+");
+        Random rnd = new Random(3);
+        StringBuilder sb = new StringBuilder();
+        while (c.encode(sb.toString()).frames.size() < parts) {
+            for (int i = 0; i < 20; i++) sb.append(words[rnd.nextInt(words.length)]).append(' ');
+        }
+        return sb.toString().trim();
+    }
+
+    /** Детерминированная тестовая картинка 160x120: градиенты, круг и надпись-полосы. */
+    static int[] testImage() {
+        int w = 160, h = 120;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int r = x * 255 / w, g = y * 255 / h, bl = 128;
+                int dx = x - 100, dy = y - 60;
+                if (dx * dx + dy * dy < 900) {
+                    r = 255;
+                    g = 220;
+                    bl = 0;
+                }
+                if (y > 90 && y < 100 && (x / 6) % 2 == 0) r = g = bl = 0;
+                px[y * w + x] = 0xFF000000 | (r << 16) | (g << 8) | bl;
+            }
+        }
+        return px;
+    }
+
+    /** Псевдоголос: кадры, похожие на соседние (как у настоящей речи). */
+    static ZxVoice.Voice testVoice(int mode, int n) {
+        Random rnd = new Random(42 + mode);
+        ZxVoice.Voice v = new ZxVoice.Voice();
+        v.mode = mode;
+        v.frames = new byte[n][ZxVoice.BYTES[mode]];
+        for (int k = 0; k < n; k++) {
+            for (int i = 0; i < v.frames[k].length; i++) {
+                v.frames[k][i] = k > 0 && rnd.nextInt(4) > 0 ? v.frames[k - 1][i] : (byte) rnd.nextInt(256);
+            }
+            if (ZxVoice.BITS[mode] % 8 != 0) { // хвостовые биты последнего байта не используются
+                int last = v.frames[k].length - 1, keep = ZxVoice.BITS[mode] % 8;
+                v.frames[k][last] &= (byte) (0xFF << (8 - keep));
+            }
+        }
+        return v;
+    }
+
+    // ---------------------------------------------------------------- мелочи
+
+    private static String read(String name) throws IOException {
+        return new String(Files.readAllBytes(ASSETS.resolve(name)), StandardCharsets.UTF_8);
+    }
+
+    private static void section(String title) {
+        System.out.println("\n== " + title);
+    }
+
+    private static void check(boolean ok, String what) {
+        if (ok) passed++;
+        else failed++;
+        System.out.println((ok ? "  ok    " : "  FAIL  ") + what);
+    }
+
+    private static String preview(String s) {
+        String t = s.replace('\n', '⏎');
+        return t.length() > 40 ? t.substring(0, 40) + "…" : t;
+    }
+}

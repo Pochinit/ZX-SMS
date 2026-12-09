@@ -1,0 +1,441 @@
+package ru.pokrova.zxsms;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Локальная база: чаты, сообщения, очередь отправки, недособранные части, записная книжка ZX. */
+public final class Db extends SQLiteOpenHelper {
+
+    public static final int ST_SENDING = 0, ST_SENT = 1, ST_DELIVERED = 2, ST_ERROR = -1, ST_IN = 3;
+    public static final int KIND_TEXT = 0, KIND_IMAGE = 1, KIND_FORMULA = 2, KIND_VOICE = 3, KIND_BEACON = 4, KIND_SMS = 5;
+    public static final int Q_PENDING = 0, Q_INFLIGHT = 1, Q_DONE = 2, Q_FAILED = 3;
+
+    private static Db inst;
+
+    public static synchronized Db get(Context c) {
+        if (inst == null) inst = new Db(c.getApplicationContext());
+        return inst;
+    }
+
+    private Db(Context c) {
+        super(c, "zxsms.db", null, 3);
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE chats(k TEXT PRIMARY KEY, phone TEXT, name TEXT, last_ts INTEGER DEFAULT 0, last_text TEXT, unread INTEGER DEFAULT 0)");
+        db.execSQL("CREATE TABLE msgs(id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT, out INTEGER, text TEXT, ts INTEGER, status INTEGER, parts INTEGER, plain INTEGER, sent_cnt INTEGER DEFAULT 0, deliv_cnt INTEGER DEFAULT 0, kind INTEGER DEFAULT 0, data TEXT)");
+        db.execSQL("CREATE INDEX msgs_k ON msgs(k, ts)");
+        db.execSQL("CREATE TABLE frags(sender TEXT, mid INTEGER, idx INTEGER, total INTEGER, bits TEXT, ts INTEGER, PRIMARY KEY(sender, mid, idx))");
+        createV3(db);
+    }
+
+    private static void createV3(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, msg_id INTEGER, idx INTEGER, frame TEXT, phone TEXT, tries INTEGER DEFAULT 0, state INTEGER DEFAULT 0, sub_left INTEGER DEFAULT 0, ts INTEGER DEFAULT 0)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS contacts(k TEXT PRIMARY KEY, phone TEXT, name TEXT, platform INTEGER DEFAULT -1, ver INTEGER DEFAULT 0, last_seen INTEGER DEFAULT 0, zx INTEGER DEFAULT 0)");
+        try {
+            db.execSQL("ALTER TABLE msgs ADD COLUMN err TEXT");
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int o, int n) {
+        if (o < 2) {
+            db.execSQL("ALTER TABLE msgs ADD COLUMN kind INTEGER DEFAULT 0");
+            db.execSQL("ALTER TABLE msgs ADD COLUMN data TEXT");
+        }
+        if (o < 3) createV3(db);
+    }
+
+    @Override
+    public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        createV3(db); // на случай свежей установки v3 — колонка err
+    }
+
+    // ---------------- модели ----------------
+    public static final class Chat {
+        public String k, phone, name, lastText;
+        public long lastTs;
+        public int unread;
+
+        public String title() {
+            return name != null && !name.isEmpty() ? name : phone;
+        }
+    }
+
+    public static final class Msg {
+        public long id, ts;
+        public boolean out;
+        public String text, data, err;
+        public int status, parts, plain, kind, sent;
+    }
+
+    public static final class Contact {
+        public String k, phone, name;
+        public int platform, ver;
+        public long lastSeen;
+        public boolean zx;
+
+        public String title() {
+            return name != null && !name.isEmpty() ? name : phone;
+        }
+    }
+
+    public static final class OutFrame {
+        public long id, msgId, ts;
+        public int idx, tries, state, subLeft;
+        public String frame, phone;
+    }
+
+    // ---------------- чаты ----------------
+    public synchronized void ensureChat(String k, String phone, String name) {
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor c = db.rawQuery("SELECT name FROM chats WHERE k=?", new String[]{k});
+        boolean exists = c.moveToFirst();
+        String oldName = exists ? c.getString(0) : null;
+        c.close();
+        if (!exists) {
+            ContentValues v = new ContentValues();
+            v.put("k", k);
+            v.put("phone", phone);
+            v.put("name", name != null ? name : contactName(k));
+            v.put("last_ts", System.currentTimeMillis());
+            v.put("last_text", "");
+            db.insert("chats", null, v);
+        } else if (name != null && !name.isEmpty() && (oldName == null || oldName.isEmpty())) {
+            ContentValues v = new ContentValues();
+            v.put("name", name);
+            db.update("chats", v, "k=?", new String[]{k});
+        }
+    }
+
+    private String contactName(String k) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT name FROM contacts WHERE k=?", new String[]{k});
+        String n = c.moveToFirst() ? c.getString(0) : null;
+        c.close();
+        return n;
+    }
+
+    public synchronized void rename(String k, String name) {
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        getWritableDatabase().update("chats", v, "k=?", new String[]{k});
+        getWritableDatabase().update("contacts", v, "k=?", new String[]{k});
+    }
+
+    public synchronized Chat chat(String k) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,last_ts,last_text,unread FROM chats WHERE k=?", new String[]{k});
+        Chat ch = c.moveToFirst() ? readChat(c) : null;
+        c.close();
+        return ch;
+    }
+
+    public synchronized List<Chat> chats() {
+        List<Chat> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,last_ts,last_text,unread FROM chats ORDER BY last_ts DESC", null);
+        while (c.moveToNext()) list.add(readChat(c));
+        c.close();
+        return list;
+    }
+
+    private static Chat readChat(Cursor c) {
+        Chat ch = new Chat();
+        ch.k = c.getString(0);
+        ch.phone = c.getString(1);
+        ch.name = c.getString(2);
+        ch.lastTs = c.getLong(3);
+        ch.lastText = c.getString(4);
+        ch.unread = c.getInt(5);
+        return ch;
+    }
+
+    public synchronized void clearUnread(String k) {
+        ContentValues v = new ContentValues();
+        v.put("unread", 0);
+        getWritableDatabase().update("chats", v, "k=?", new String[]{k});
+    }
+
+    public synchronized void deleteChat(String k) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("msgs", "k=?", new String[]{k});
+        db.delete("chats", "k=?", new String[]{k});
+    }
+
+    // ---------------- сообщения ----------------
+    public synchronized long insertMsg(String k, boolean out, String text, long ts, int status, int parts, int plain) {
+        return insertMsg(k, out, text, ts, status, parts, plain, KIND_TEXT, null);
+    }
+
+    public synchronized long insertMsg(String k, boolean out, String text, long ts, int status, int parts, int plain,
+                                       int kind, String data) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("k", k);
+        v.put("out", out ? 1 : 0);
+        v.put("text", text);
+        v.put("ts", ts);
+        v.put("status", status);
+        v.put("parts", parts);
+        v.put("plain", plain);
+        v.put("kind", kind);
+        v.put("data", data);
+        long id = db.insert("msgs", null, v);
+        String preview = kind == KIND_IMAGE ? "[КАРТИНКА]" : kind == KIND_FORMULA ? "[ФОРМУЛА] " + text
+                : kind == KIND_VOICE ? "[ГОЛОС] " + text : kind == KIND_BEACON ? "[ВИЗИТКА] " + text : kind == KIND_SMS ? "SMS: " + text : text;
+        db.execSQL("UPDATE chats SET last_ts=?, last_text=?, unread=unread+? WHERE k=?",
+                new Object[]{ts, (out ? "> " : "") + preview, out ? 0 : 1, k});
+        return id;
+    }
+
+    public synchronized List<Msg> msgs(String k) {
+        List<Msg> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery(
+                "SELECT id,out,text,ts,status,parts,plain,kind,data,err,sent_cnt FROM msgs WHERE k=? ORDER BY ts, id", new String[]{k});
+        while (c.moveToNext()) {
+            Msg m = new Msg();
+            m.id = c.getLong(0);
+            m.out = c.getInt(1) == 1;
+            m.text = c.getString(2);
+            m.ts = c.getLong(3);
+            m.status = c.getInt(4);
+            m.parts = c.getInt(5);
+            m.plain = c.getInt(6);
+            m.kind = c.getInt(7);
+            m.data = c.getString(8);
+            m.err = c.getString(9);
+            m.sent = c.getInt(10);
+            list.add(m);
+        }
+        c.close();
+        return list;
+    }
+
+    public synchronized Msg msg(long id) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT k FROM msgs WHERE id=?", new String[]{String.valueOf(id)});
+        String k = c.moveToFirst() ? c.getString(0) : null;
+        c.close();
+        if (k == null) return null;
+        for (Msg m : msgs(k)) if (m.id == id) return m;
+        return null;
+    }
+
+    public synchronized void deleteMsg(long id) {
+        getWritableDatabase().delete("msgs", "id=?", new String[]{String.valueOf(id)});
+        getWritableDatabase().delete("outbox", "msg_id=?", new String[]{String.valueOf(id)});
+    }
+
+    public synchronized void setStatus(long id, int st, String err) {
+        ContentValues v = new ContentValues();
+        v.put("status", st);
+        v.put("err", err);
+        getWritableDatabase().update("msgs", v, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** Часть сообщения ушла. */
+    public synchronized void partSent(long id) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.execSQL("UPDATE msgs SET sent_cnt=sent_cnt+1 WHERE id=?", new Object[]{id});
+        db.execSQL("UPDATE msgs SET status=? WHERE id=? AND status=? AND sent_cnt>=parts", new Object[]{ST_SENT, id, ST_SENDING});
+    }
+
+    public synchronized void partDelivered(long id) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.execSQL("UPDATE msgs SET deliv_cnt=deliv_cnt+1 WHERE id=?", new Object[]{id});
+        db.execSQL("UPDATE msgs SET status=? WHERE id=? AND status IN (?,?) AND deliv_cnt>=parts",
+                new Object[]{ST_DELIVERED, id, ST_SENT, ST_SENDING});
+    }
+
+    // ---------------- очередь отправки ----------------
+    public synchronized void enqueue(long msgId, String phone, List<String> frames) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < frames.size(); i++) {
+                ContentValues v = new ContentValues();
+                v.put("msg_id", msgId);
+                v.put("idx", i);
+                v.put("frame", frames.get(i));
+                v.put("phone", phone);
+                db.insert("outbox", null, v);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private static OutFrame readOut(Cursor c) {
+        OutFrame f = new OutFrame();
+        f.id = c.getLong(0);
+        f.msgId = c.getLong(1);
+        f.idx = c.getInt(2);
+        f.frame = c.getString(3);
+        f.phone = c.getString(4);
+        f.tries = c.getInt(5);
+        f.state = c.getInt(6);
+        f.subLeft = c.getInt(7);
+        f.ts = c.getLong(8);
+        return f;
+    }
+
+    private static final String OUT_COLS = "id,msg_id,idx,frame,phone,tries,state,sub_left,ts";
+
+    public synchronized OutFrame inflight() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT " + OUT_COLS + " FROM outbox WHERE state=? ORDER BY id LIMIT 1", new String[]{String.valueOf(Q_INFLIGHT)});
+        OutFrame f = c.moveToFirst() ? readOut(c) : null;
+        c.close();
+        return f;
+    }
+
+    public synchronized OutFrame nextPending() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT " + OUT_COLS + " FROM outbox WHERE state=? ORDER BY id LIMIT 1", new String[]{String.valueOf(Q_PENDING)});
+        OutFrame f = c.moveToFirst() ? readOut(c) : null;
+        c.close();
+        return f;
+    }
+
+    public synchronized OutFrame outFrame(long id) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT " + OUT_COLS + " FROM outbox WHERE id=?", new String[]{String.valueOf(id)});
+        OutFrame f = c.moveToFirst() ? readOut(c) : null;
+        c.close();
+        return f;
+    }
+
+    public synchronized void setOut(long id, int state, int tries, int subLeft) {
+        ContentValues v = new ContentValues();
+        v.put("state", state);
+        v.put("tries", tries);
+        v.put("sub_left", subLeft);
+        v.put("ts", System.currentTimeMillis());
+        getWritableDatabase().update("outbox", v, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    /** Остановить все оставшиеся части сообщения. */
+    public synchronized void failRest(long msgId) {
+        ContentValues v = new ContentValues();
+        v.put("state", Q_FAILED);
+        getWritableDatabase().update("outbox", v, "msg_id=? AND state IN (0,1)", new String[]{String.valueOf(msgId)});
+    }
+
+    public synchronized int queued() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM outbox WHERE state IN (0,1)", null);
+        int n = c.moveToFirst() ? c.getInt(0) : 0;
+        c.close();
+        return n;
+    }
+
+    public synchronized void cleanOutbox() {
+        getWritableDatabase().delete("outbox", "state IN (2,3) AND ts<?", new String[]{String.valueOf(System.currentTimeMillis() - 7L * 86400000)});
+    }
+
+    // ---------------- записная книжка ZX ----------------
+    /** Отметить, что у абонента стоит ZX-SMS (пришёл кадр или визитка). */
+    public synchronized void seenZx(String k, String phone, String name, int platform, int ver) {
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor c = db.rawQuery("SELECT name FROM contacts WHERE k=?", new String[]{k});
+        boolean exists = c.moveToFirst();
+        String old = exists ? c.getString(0) : null;
+        c.close();
+        ContentValues v = new ContentValues();
+        v.put("last_seen", System.currentTimeMillis());
+        v.put("zx", 1);
+        if (ver > 0) v.put("ver", ver);
+        if (platform >= 0) v.put("platform", platform);
+        if (name != null && !name.isEmpty() && (old == null || old.isEmpty())) v.put("name", name);
+        if (exists) db.update("contacts", v, "k=?", new String[]{k});
+        else {
+            v.put("k", k);
+            v.put("phone", phone);
+            if (!v.containsKey("name")) v.put("name", chatName(k));
+            db.insert("contacts", null, v);
+        }
+    }
+
+    private String chatName(String k) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT name FROM chats WHERE k=?", new String[]{k});
+        String n = c.moveToFirst() ? c.getString(0) : null;
+        c.close();
+        return n;
+    }
+
+    public synchronized void addContact(String k, String phone, String name) {
+        ContentValues v = new ContentValues();
+        v.put("k", k);
+        v.put("phone", phone);
+        v.put("name", name);
+        getWritableDatabase().insertWithOnConflict("contacts", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+        ContentValues u = new ContentValues();
+        u.put("name", name);
+        if (name != null && !name.isEmpty()) getWritableDatabase().update("contacts", u, "k=?", new String[]{k});
+    }
+
+    public synchronized void deleteContact(String k) {
+        getWritableDatabase().delete("contacts", "k=?", new String[]{k});
+    }
+
+    public synchronized List<Contact> contacts() {
+        List<Contact> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,platform,ver,last_seen,zx FROM contacts ORDER BY zx DESC, last_seen DESC, name", null);
+        while (c.moveToNext()) {
+            Contact ct = new Contact();
+            ct.k = c.getString(0);
+            ct.phone = c.getString(1);
+            ct.name = c.getString(2);
+            ct.platform = c.getInt(3);
+            ct.ver = c.getInt(4);
+            ct.lastSeen = c.getLong(5);
+            ct.zx = c.getInt(6) == 1;
+            list.add(ct);
+        }
+        c.close();
+        return list;
+    }
+
+    // ---------------- части входящих ----------------
+    /** Сохраняет часть. Если собраны все — возвращает их по порядку и удаляет, иначе null. */
+    public synchronized List<boolean[]> addFragment(String sender, ZxCodec.Frame f) {
+        SQLiteDatabase db = getWritableDatabase();
+        long now = System.currentTimeMillis();
+        db.delete("frags", "ts<?", new String[]{String.valueOf(now - 3L * 24 * 3600 * 1000)});
+        ContentValues v = new ContentValues();
+        v.put("sender", sender);
+        v.put("mid", f.msgId * 8 + f.version); // разные версии не смешиваем
+        v.put("idx", f.index);
+        v.put("total", f.total);
+        v.put("bits", ZxCodec.bitsToString(f.payload));
+        v.put("ts", now);
+        db.insertWithOnConflict("frags", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        String[] a = {sender, String.valueOf(f.msgId * 8 + f.version), String.valueOf(f.total)};
+        Cursor c = db.rawQuery("SELECT idx,bits FROM frags WHERE sender=? AND mid=? AND total=? ORDER BY idx", a);
+        boolean[][] parts = new boolean[f.total][];
+        int got = 0;
+        while (c.moveToNext()) {
+            int idx = c.getInt(0);
+            if (idx < f.total && parts[idx] == null) {
+                parts[idx] = ZxCodec.stringToBits(c.getString(1));
+                got++;
+            }
+        }
+        c.close();
+        if (got < f.total) return null;
+        db.delete("frags", "sender=? AND mid=? AND total=?", a);
+        List<boolean[]> list = new ArrayList<>();
+        for (boolean[] p : parts) list.add(p);
+        return list;
+    }
+
+    public synchronized int pendingParts(String sender) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM frags WHERE sender=?", new String[]{sender});
+        int n = c.moveToFirst() ? c.getInt(0) : 0;
+        c.close();
+        return n;
+    }
+}

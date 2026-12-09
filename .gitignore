@@ -1,0 +1,17 @@
+# Ключ подписи и пароль — никогда не в репозиторий
+*.jks
+*.keystore
+keystore-password.txt
+
+# Сборка
+build/
+android/build/
+*.apk
+*.idsig
+
+# Окружение
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
