@@ -615,6 +615,11 @@ public final class Zx {
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             i += m % 1000;
         }
+        double[] geo = Locator.find(s); // координаты — подчёркнуты: по нажатию откроется карта
+        if (geo != null) {
+            if (sb == null) sb = new android.text.SpannableStringBuilder(s);
+            sb.setSpan(new android.text.style.UnderlineSpan(), (int) geo[2], (int) geo[3], android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         return sb == null ? s : sb;
     }
 

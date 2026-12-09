@@ -53,7 +53,7 @@ public class ChatActivity extends Activity {
 
     private static final int REQ_IMG = 5;
     private static final int[] PART_CHOICES = {1, 2, 4, 8, 16};
-    private static final int REQ_MIC = 7, REQ_PHONE = 8;
+    private static final int REQ_MIC = 7, REQ_PHONE = 8, REQ_GEO = 9;
 
     private String k;
     private Db.Chat chat;
@@ -136,11 +136,12 @@ public class ChatActivity extends Activity {
         LinearLayout.LayoutParams tl = Zx.lp(-1, -2, 0);
         tl.topMargin = Zx.dp(this, 6);
         root.addView(tools, tl);
-        String[][] tb = {{"IMG", "c"}, {"f(x)", "g"}, {"MIC", "m"}, {":)", "w"}, {"ВИЗ", "y"}};
+        String[][] tb = {{"IMG", "c"}, {"f(x)", "g"}, {"MIC", "m"}, {":)", "w"}, {"ГДЕ", "r"}, {"ВИЗ", "y"}};
         for (int ti = 0; ti < tb.length; ti++) {
             String col = tb[ti][1];
-            TextView b = Zx.button(this, tb[ti][0], col.equals("c") ? Zx.CYAN : col.equals("g") ? Zx.GREEN : col.equals("m") ? Zx.MAGENTA : col.equals("w") ? Zx.WHITE : Zx.YELLOW,
-                    col.equals("m") ? Zx.B_WHITE : Zx.BLACK);
+            TextView b = Zx.button(this, tb[ti][0], col.equals("c") ? Zx.CYAN : col.equals("g") ? Zx.GREEN : col.equals("m") ? Zx.MAGENTA
+                            : col.equals("w") ? Zx.WHITE : col.equals("r") ? Zx.RED : Zx.YELLOW,
+                    col.equals("m") || col.equals("r") ? Zx.B_WHITE : Zx.BLACK);
             b.setPadding(Zx.dp(this, 4), b.getPaddingTop(), Zx.dp(this, 8), b.getPaddingBottom());
             final int which = ti;
             b.setOnClickListener(v -> tool(which));
@@ -313,7 +314,51 @@ public class ChatActivity extends Activity {
             }
             openVoice();
         } else if (which == 3) smiles();
+        else if (which == 4) where();
         else beacon();
+    }
+
+    /** «ГДЕ Я»: координаты со спутников (без интернета) — в поле ввода; дописать и нажать ПУСК. */
+    private void where() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+            return;
+        }
+        Locator.get(this, l -> {
+            insertText(Locator.format(l));
+            int bits = Zx.codec(this).bitLength(input.getText().toString());
+            showReport("0 OK — КООРДИНАТЫ: " + bits + " БИТ");
+        });
+    }
+
+    /** Вставить текст в позицию курсора с пробелами по краям. */
+    private void insertText(String t) {
+        insertSmile(t);
+    }
+
+    /** Быстрые фразы: одно касание вместо набора. Список правится пользователем. */
+    static final String DEFAULT_PHRASES = "Я в порядке, не волнуйся\nПерезвони, когда сможешь\nСвязи почти нет, пишу через ZX-SMS\n"
+            + "Где ты?\nБуду через 15 минут\nДома, всё спокойно\nСвет дали\nСвета нет\nКупи хлеба";
+
+    private String[] phrases() {
+        String s = Zx.prefs(this).getString("phrases", DEFAULT_PHRASES);
+        List<String> out = new ArrayList<>();
+        for (String p : s.split("\n")) if (!p.trim().isEmpty()) out.add(p.trim());
+        return out.toArray(new String[0]);
+    }
+
+    private void editPhrases() {
+        final EditText e = new EditText(this);
+        e.setText(Zx.prefs(this).getString("phrases", DEFAULT_PHRASES));
+        e.setTextColor(Zx.B_WHITE);
+        e.setBackgroundColor(Zx.BLACK);
+        e.setMinLines(6);
+        int p = Zx.dp(this, 12);
+        e.setPadding(p, p, p, p);
+        new AlertDialog.Builder(this).setTitle("БЫСТРЫЕ ФРАЗЫ (ПО ОДНОЙ НА СТРОКУ)").setView(e)
+                .setPositiveButton("СОХРАНИТЬ", (d, w) -> Zx.prefs(this).edit().putString("phrases", e.getText().toString()).apply())
+                .setNeutralButton("КАК БЫЛО", (d, w) -> Zx.prefs(this).edit().remove("phrases").apply())
+                .setNegativeButton("ОТМЕНА", null).show();
     }
 
     /** Панель смайликов в стиле ICQ: по нажатию код вставляется в текст. */
@@ -348,9 +393,29 @@ public class ChatActivity extends Activity {
             gl.height = cell + Zx.dp(this, 10);
             g.addView(b, gl);
         }
+        // быстрые фразы — под смайликами
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(Zx.BLACK);
+        box.addView(g);
+        TextView ph = Zx.text(this, "БЫСТРЫЕ ФРАЗЫ", 8, Zx.B_YELLOW);
+        ph.setPadding(pad, pad, pad, pad / 2);
+        box.addView(ph);
+        for (final String phrase : phrases()) {
+            TextView t = Zx.text(this, phrase, 9, Zx.B_WHITE);
+            t.setPadding(pad, pad * 3 / 4, pad, pad * 3 / 4);
+            t.setBackground(Zx.solid(Zx.BLACK));
+            t.setOnClickListener(v -> {
+                insertSmile(phrase);
+                if (dlg[0] != null) dlg[0].dismiss();
+            });
+            box.addView(t);
+        }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(g);
-        dlg[0] = new AlertDialog.Builder(this).setTitle("СМАЙЛИКИ (~9 БУКВ КАЖДЫЙ)").setView(sv).setNegativeButton("ОТМЕНА", null).show();
+        sv.addView(box);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("СМАЙЛИКИ И ФРАЗЫ").setView(sv)
+                .setNeutralButton("ИЗМЕНИТЬ ФРАЗЫ", (d, w) -> editPhrases())
+                .setNegativeButton("ОТМЕНА", null).show();
     }
 
     private void insertSmile(String code) {
@@ -399,6 +464,9 @@ public class ChatActivity extends Activity {
         if (rc == REQ_MIC) {
             if (ok) openVoice();
             else Toast.makeText(this, "Без микрофона голосовые не записать", Toast.LENGTH_LONG).show();
+        } else if (rc == REQ_GEO) {
+            if (ok) where();
+            else Toast.makeText(this, "Без доступа к геопозиции координаты не узнать", Toast.LENGTH_LONG).show();
         } else if (rc == REQ_PHONE) {
             if (ok) SimDialog.show(this, null);
             else Toast.makeText(this, "Без доступа к SIM выбрать её нельзя — выберите SIM для SMS в настройках телефона", Toast.LENGTH_LONG).show();
@@ -594,6 +662,8 @@ public class ChatActivity extends Activity {
         if (m.kind == Db.KIND_VOICE) items.add("ПРОСЛУШАТЬ");
         if (m.out && m.status == Db.ST_ERROR) items.add("ОТПРАВИТЬ ЕЩЁ РАЗ");
         if (m.out && m.kind != Db.KIND_SMS) items.add("КАДРЫ ДЛЯ РУЧНОЙ ОТПРАВКИ");
+        final double[] geo = m.kind == Db.KIND_TEXT || m.kind == Db.KIND_SMS ? Locator.find(m.text) : null;
+        if (geo != null) items.add("ОТКРЫТЬ НА КАРТЕ");
         if (m.out && m.err != null) items.add("ПОДРОБНЕЕ ОБ ОШИБКЕ");
         items.add("УДАЛИТЬ");
         new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> {
@@ -602,6 +672,8 @@ public class ChatActivity extends Activity {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("zx", m.text));
                 Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show();
+            } else if (it.startsWith("ОТКРЫТЬ НА")) {
+                Locator.openMap(this, geo[0], geo[1]);
             } else if (it.startsWith("КАДР")) {
                 List<String> fr = null;
                 try {
@@ -1048,6 +1120,17 @@ public class ChatActivity extends Activity {
                 } else if (m.kind == Db.KIND_BEACON) {
                     hh.text.setText(m.out ? "ВИЗИТКА ОТПРАВЛЕНА:\n" + m.text : "ВИЗИТКА: " + m.text + "\nДОБАВЛЕН В ЗАПИСНУЮ КНИЖКУ ZX");
                 } else hh.text.setText(Zx.smileText(ChatActivity.this, m.text, hh.text.getTextSize()));
+                // координаты в сообщении — по нажатию открываются в картах (подойдут и офлайн-карты)
+                if (m.kind != Db.KIND_VOICE) {
+                    final double[] geo = m.kind == Db.KIND_TEXT || m.kind == Db.KIND_SMS ? Locator.find(m.text) : null;
+                    if (geo != null) {
+                        hh.text.setOnClickListener(v -> Locator.openMap(ChatActivity.this, geo[0], geo[1]));
+                        extra = " • НАЖМИ — КАРТА";
+                    } else {
+                        hh.text.setOnClickListener(null);
+                        hh.text.setClickable(false);
+                    }
+                }
             }
             int bg;
             String st;

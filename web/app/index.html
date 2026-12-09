@@ -36,7 +36,8 @@ body { padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-in
 .b-green { background:var(--green); color:#000; } .b-mag { background:var(--mag); color:#fff; } .b-red { background:var(--red); color:#fff; }
 .b-cyan { background:var(--cyan); color:#000; } .b-yellow { background:var(--yellow); color:#000; } .b-blue { background:var(--bblue); color:#fff; }
 .b-black { background:#000; color:#fff; } a.btn { display:flex; align-items:center; justify-content:center; text-align:center; text-decoration:none; box-sizing:border-box; } .b-sel { background:var(--byellow); color:#000; } .b-white { background:var(--white); color:#000; }
-.tool { padding:12px 2px; font-size:11px; min-width:0; }
+.tool { padding:12px 1px; font-size:9px; min-width:0; letter-spacing:-0.5px; }
+#bRecv { flex-grow:1.6; }
 /* курсор: системный, но цвета Спектрума; мигание — родное, без перерисовки поля (раньше мигала подсказка и поле дёргалось) */
 #inp { caret-color: var(--bwhite, #FFF); }
 .frame { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: #FFF; color: #000; padding: 6px; word-break: break-all; margin: 4px 0 6px; user-select: text; -webkit-user-select: text; }
@@ -44,6 +45,8 @@ img.sm { width:1.6em; height:1.6em; vertical-align:-0.45em; image-rendering:pixe
 .smg { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
 .smg button { background:#000; border:2px solid var(--blue, #0000D7); color:#0FF; padding:8px 0 6px; font:inherit; font-size:8px; }
 .smg img { width:36px; height:36px; display:block; margin:0 auto 6px; image-rendering:pixelated; }
+.phr { display:block; width:100%; text-align:left; background:#000; color:#FFF; border:0; border-bottom:2px solid var(--blue); padding:12px 8px; font:inherit; font-size:10px; }
+a.geo { color:inherit; text-decoration:underline; }
 .keys { display:grid; grid-template-columns: repeat(6, 1fr); gap:5px; }
 .keys button { font-family: "Times New Roman", Times, serif; font-size:18px; min-height:44px; border:0; border-radius:3px; box-shadow:3px 3px 0 #000; }
 .keys button:active { filter: invert(1); }
@@ -130,6 +133,7 @@ textarea.inp::placeholder { color:#7070FF; }
     <button class="btn b-green grow tool" id="bFx">f(x)</button>
     <button class="btn b-mag grow tool" id="bMic">MIC</button>
     <button class="btn b-white grow tool" id="bSm">:)</button>
+    <button class="btn b-red grow tool" id="bGeo">ГДЕ</button>
     <button class="btn b-yellow grow tool" id="bViz">ВИЗ</button>
     <button class="btn b-white grow tool" id="bRecv">ПРИЁМ</button>
   </div>
@@ -164,7 +168,7 @@ textarea.inp::placeholder { color:#7070FF; }
 <script>
 'use strict';
 /* ZX-SMS для iPhone (и любого браузера). Приложение создал GeX, г. Севастополь, 2026. */
-var APP_VERSION = '3.3';
+var APP_VERSION = '3.4';
 var $ = function (id) { return document.getElementById(id); };
 var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -262,6 +266,35 @@ function smileSrc(k) {
   }
   g.putImageData(im, 0, 0);
   return (smileImgs[k] = c.toDataURL());
+}
+// ---------- координаты: «ГДЕ Я» и ссылки на карту ----------
+var GEO_RE = /(^|[^\d.])(-?\d{1,2}\.\d{4,7})\s*,\s*(-?\d{1,3}\.\d{4,7})(?![\d.])/;
+function findGeo(s) {
+  var m = GEO_RE.exec(s || '');
+  if (!m) return null;
+  var lat = +m[2], lon = +m[3];
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  var start = m.index + m[1].length;
+  return { lat: lat, lon: lon, start: start, end: start + m[0].length - m[1].length };
+}
+/** Ссылка на карту: на iPhone — Apple Maps (откроется и без сети, если карта района скачана), иначе geo:. */
+function mapUrl(lat, lon) {
+  var ll = lat.toFixed(6) + ',' + lon.toFixed(6);
+  return isIOS ? 'https://maps.apple.com/?ll=' + ll + '&q=ZX-SMS' : 'geo:' + ll + '?q=' + ll + '(ZX-SMS)';
+}
+/** «Я здесь: 44.61623, 33.52528» ≈ 235 бит; точность — только если хуже 50 м («±» модели незнаком и стоит 46 бит). */
+function formatGeo(p) {
+  var s = 'Я здесь: ' + p.coords.latitude.toFixed(5) + ', ' + p.coords.longitude.toFixed(5);
+  if (p.coords.accuracy > 50) s += ' (примерно ' + Math.round(p.coords.accuracy) + ' м)';
+  return s;
+}
+
+/** Текст пузыря в HTML: коды смайликов → пиксельные картинки, координаты → ссылка на карту. */
+function richHtml(s) {
+  var g = findGeo(s);
+  if (!g) return smileHtml(s);
+  return smileHtml(s.slice(0, g.start)) + '<a class="geo" href="' + mapUrl(g.lat, g.lon) + '" target="_blank" rel="noopener">' +
+    esc(s.slice(g.start, g.end)) + '</a>' + smileHtml(s.slice(g.end));
 }
 /** Текст пузыря в HTML: коды смайликов → пиксельные картинки. */
 function smileHtml(s) {
@@ -446,7 +479,7 @@ function renderMsgs() {
       b.appendChild(bx);
       if (!m.out) b.style.background = 'var(--byellow)';
     } else {
-      var tx = document.createElement('div'); tx.className = 'tx ' + (px ? 'px' : 'sys'); tx.innerHTML = smileHtml(m.text); b.appendChild(tx);
+      var tx = document.createElement('div'); tx.className = 'tx ' + (px ? 'px' : 'sys'); tx.innerHTML = richHtml(m.text); b.appendChild(tx);
     }
     var meta = document.createElement('div'); meta.className = 'meta';
     var saved = m.plain > m.parts ? ' • ЭКОНОМИЯ ' + (m.plain - m.parts) : '';
@@ -495,7 +528,7 @@ function updateStats() {
   var t = $('inp').value, s = $('stats');
   if (!codec) { s.textContent = 'LOADING...'; $('bSend').disabled = true; return; }
   if (!t) {
-    s.textContent = 'ZX: 0 SMS  │  ОБЫЧНАЯ: 0 SMS\nВ ОДНУ ZX-SMS ВЛЕЗАЕТ ~300-360 РУССКИХ БУКВ\nIMG КАРТИНКА • f(x) ФОРМУЛА • MIC ГОЛОС • ВИЗ ВИЗИТКА\nПРИЁМ — ВСТАВИТЬ ПОЛУЧЕННЫЕ SMS';
+    s.textContent = 'ZX: 0 SMS  │  ОБЫЧНАЯ: 0 SMS\nВ ОДНУ ZX-SMS ВЛЕЗАЕТ ~300-360 РУССКИХ БУКВ\nIMG КАРТИНКА • f(x) ФОРМУЛА • MIC ГОЛОС • :) СМАЙЛЫ И ФРАЗЫ\nГДЕ КООРДИНАТЫ • ВИЗ ВИЗИТКА • ПРИЁМ — ВСТАВИТЬ SMS';
     s.style.color = 'var(--byellow)'; s.style.whiteSpace = 'pre-wrap'; $('bSend').disabled = true; return;
   }
   var bits = codec.bitLength(t), parts = ZX.partsFor(bits), plain = ZX.plainSmsCount(t);
@@ -796,22 +829,57 @@ $('bkAdd').onclick = function () {
 };
 
 // ---------------- визитка ----------------
+var DEFAULT_PHRASES = ['Я в порядке, не волнуйся', 'Перезвони, когда сможешь', 'Связи почти нет, пишу через ZX-SMS', 'Где ты?',
+  'Буду через 15 минут', 'Дома, всё спокойно', 'Свет дали', 'Света нет', 'Купи хлеба'];
+function phrases() { return DB.prefs.phrases && DB.prefs.phrases.length ? DB.prefs.phrases : DEFAULT_PHRASES; }
+function editPhrases() {
+  var d = modal('<h3>БЫСТРЫЕ ФРАЗЫ</h3><div class="txt">ПО ОДНОЙ НА СТРОКУ</div><textarea id="phT" rows="9" style="width:100%;box-sizing:border-box;font:inherit;font-size:12px;background:#000;color:#FFF;border:2px solid var(--blue);padding:8px;margin-top:8px"></textarea>' +
+    '<div class="row" style="margin-top:10px"><button class="btn b-black grow" id="phR">КАК БЫЛО</button><button class="btn b-green grow" id="phS">СОХРАНИТЬ</button></div>');
+  d.querySelector('#phT').value = phrases().join('\n');
+  d.querySelector('#phR').onclick = function () { delete DB.prefs.phrases; save(); closeModal(); toast('0 OK'); };
+  d.querySelector('#phS').onclick = function () {
+    DB.prefs.phrases = d.querySelector('#phT').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    save(); closeModal(); toast('0 OK');
+  };
+}
+/** Вставить текст в позицию курсора, с пробелами по краям. */
+function insertAtCursor(code) {
+  var t = $('inp'), v = t.value;
+  var a = t.selectionStart == null ? v.length : t.selectionStart, e = t.selectionEnd == null ? v.length : t.selectionEnd;
+  var pre = a > 0 && !/\s/.test(v.charAt(a - 1)) ? ' ' : '', post = e < v.length && !/\s/.test(v.charAt(e)) ? ' ' : '';
+  t.value = v.slice(0, a) + pre + code + post + v.slice(e);
+  var pos = a + pre.length + code.length + post.length;
+  t.focus(); try { t.setSelectionRange(pos, pos); } catch (x) {}
+  t.dispatchEvent(new Event('input'));
+}
+$('bGeo').onclick = function () {
+  if (!navigator.geolocation) { toast('ГЕОПОЗИЦИЯ НЕДОСТУПНА'); return; }
+  var d = modal('<h3>ИЩУ СПУТНИКИ...</h3><div class="txt">БЕЗ ИНТЕРНЕТА GPS ЛОВИТ ДОЛЬШЕ — ДО ПОЛУМИНУТЫ. ЛУЧШЕ ВЫЙТИ НА ОТКРЫТОЕ МЕСТО.</div><button class="btn b-mag" id="gX" style="margin-top:10px">ОТМЕНА</button>');
+  var cancelled = false;
+  d.querySelector('#gX').onclick = function () { cancelled = true; closeModal(); };
+  navigator.geolocation.getCurrentPosition(function (p) {
+    if (cancelled) return;
+    closeModal(); insertAtCursor(formatGeo(p));
+    report('0 OK — КООРДИНАТЫ: ' + codec.bitLength($('inp').value) + ' БИТ');
+  }, function (e) {
+    if (cancelled) return;
+    closeModal();
+    toast(e.code === 1 ? 'НЕТ ДОСТУПА К ГЕОПОЗИЦИИ: НАСТРОЙКИ → КОНФИДЕНЦИАЛЬНОСТЬ → СЛУЖБЫ ГЕОЛОКАЦИИ' : 'СПУТНИКИ НЕ ПОЙМАЛИСЬ — ВЫЙДИТЕ НА ОТКРЫТОЕ МЕСТО');
+  }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 120000 });
+};
 $('bSm').onclick = function () {
-  var d = modal('<h3>СМАЙЛИКИ (~9 БУКВ КАЖДЫЙ)</h3><div class="smg">' + SMILES.map(function (r, i) {
+  var d = modal('<h3>СМАЙЛИКИ И ФРАЗЫ</h3><div class="smg">' + SMILES.map(function (r, i) {
     return '<button data-i="' + i + '"><img src="' + smileSrc(i) + '">' + esc(r[0]) + '</button>';
-  }).join('') + '</div><button class="btn b-mag" id="smX" style="margin-top:10px">ОТМЕНА</button>');
+  }).join('') + '</div><div class="txt" style="color:var(--byellow);margin:14px 0 4px">БЫСТРЫЕ ФРАЗЫ</div>' +
+    phrases().map(function (p, i) { return '<button class="phr" data-p="' + i + '">' + esc(p) + '</button>'; }).join('') +
+    '<button class="btn b-black" id="smEd" style="margin-top:10px;width:100%">ИЗМЕНИТЬ ФРАЗЫ</button><button class="btn b-mag" id="smX" style="margin-top:10px;width:100%">ОТМЕНА</button>');
   d.querySelector('#smX').onclick = closeModal;
+  d.querySelector('#smEd').onclick = editPhrases;
+  Array.prototype.forEach.call(d.querySelectorAll('.phr'), function (b) {
+    b.onclick = function () { insertAtCursor(phrases()[+b.getAttribute('data-p')]); closeModal(); };
+  });
   Array.prototype.forEach.call(d.querySelectorAll('.smg button'), function (b) {
-    b.onclick = function () {
-      var code = SMILES[+b.getAttribute('data-i')][0], t = $('inp'), v = t.value;
-      var a = t.selectionStart == null ? v.length : t.selectionStart, e = t.selectionEnd == null ? v.length : t.selectionEnd;
-      var pre = a > 0 && !/\s/.test(v.charAt(a - 1)) ? ' ' : '', post = e < v.length && !/\s/.test(v.charAt(e)) ? ' ' : '';
-      t.value = v.slice(0, a) + pre + code + post + v.slice(e);
-      var pos = a + pre.length + code.length + post.length;
-      closeModal();
-      t.focus(); try { t.setSelectionRange(pos, pos); } catch (x) {}
-      t.dispatchEvent(new Event('input'));
-    };
+    b.onclick = function () { closeModal(); insertAtCursor(SMILES[+b.getAttribute('data-i')][0]); };
   });
 };
 $('bViz').onclick = function () {

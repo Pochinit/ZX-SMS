@@ -1,5 +1,5 @@
 /* ZX-SMS: работа без интернета. Сначала сеть (чтобы обновления с покрова.рф приходили сразу), без сети — кэш. */
-var CACHE = 'zxsms-app-v3.3';
+var CACHE = 'zxsms-app-v3.4';
 var FILES = ['index.html', 'zxcodec.js', 'zxmath.js', 'codec2.js', 'codec2.wasm', 'corpus.txt', 'formulas.txt', 'zx.ttf', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
