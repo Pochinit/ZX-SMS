@@ -1,0 +1,68 @@
+name: Релиз
+
+# Запуск вручную: Actions → «Релиз» → Run workflow.
+# Берёт версию из web/version.json, скачивает официальный APK с сайта, проверяет его SHA-256
+# и подпись (сертификат официальной сборки), создаёт тег vX.Y и релиз с текстом из CHANGELOG.md.
+# Так в релизе всегда ровно тот файл, что раздаёт сайт, — и подписанный официальным ключом.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CERT_SHA256: 311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Версия и контрольная сумма из web/version.json
+        id: v
+        run: |
+          echo "name=$(jq -r .versionName web/version.json)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r .sha256 web/version.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Скачать APK с сайта (основной адрес, затем зеркало)
+        run: |
+          curl -fsSL --retry 3 -o ZX-SMS.apk "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk" \
+            || curl -fsSL --retry 3 -o ZX-SMS.apk "https://gex-bbs.ru/zxsms/ZX-SMS.apk"
+
+      - name: SHA-256 файла совпадает с version.json
+        run: echo "${{ steps.v.outputs.sha }}  ZX-SMS.apk" | sha256sum -c -
+
+      - name: Подпись — официальный сертификат
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" > /dev/null
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs ZX-SMS.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERT_SHA256" certs.txt
+
+      - name: Текст релиза из CHANGELOG.md
+        run: |
+          awk -v v="${{ steps.v.outputs.name }}" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }' CHANGELOG.md > notes.md
+          {
+            echo
+            echo '---'
+            echo 'Установка: скачайте `ZX-SMS.apk` ниже и поставьте поверх прежней версии — переписка сохранится.'
+            echo
+            echo "SHA-256 файла: \`${{ steps.v.outputs.sha }}\`"
+            echo
+            echo "Подпись (SHA-256 сертификата): \`$CERT_SHA256\`"
+            echo
+            echo 'Версия для iPhone: [покрова.рф/zxsms](https://покрова.рф/zxsms/)'
+          } >> notes.md
+
+      - name: Тег и релиз
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.v.outputs.name }}" ZX-SMS.apk \
+            --target "${{ github.sha }}" \
+            --title "ZX-SMS ${{ steps.v.outputs.name }}" \
+            --notes-file notes.md
