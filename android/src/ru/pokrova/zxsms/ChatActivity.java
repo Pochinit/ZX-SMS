@@ -142,6 +142,7 @@ public class ChatActivity extends Activity {
             TextView b = Zx.button(this, tb[ti][0], col.equals("c") ? Zx.CYAN : col.equals("g") ? Zx.GREEN : col.equals("m") ? Zx.MAGENTA
                             : col.equals("w") ? Zx.WHITE : col.equals("r") ? Zx.RED : Zx.YELLOW,
                     col.equals("m") || col.equals("r") ? Zx.B_WHITE : Zx.BLACK);
+            // по 4 dp с боков + 4 dp справа под тень: надпись по центру лица кнопки
             b.setPadding(Zx.dp(this, 4), b.getPaddingTop(), Zx.dp(this, 8), b.getPaddingBottom());
             final int which = ti;
             b.setOnClickListener(v -> tool(which));
@@ -149,6 +150,8 @@ public class ChatActivity extends Activity {
             if (ti > 0) bl2.leftMargin = Zx.dp(this, 6);
             tools.addView(b, bl2);
         }
+
+        Zx.fitRow(tools);
 
         // ввод [ПУСК]
         LinearLayout row = new LinearLayout(this);
@@ -251,7 +254,7 @@ public class ChatActivity extends Activity {
     private void unicodeHint() {
         if (!Zx.prefs(this).getBoolean("unicodeWarn", false) || Zx.prefs(this).getBoolean("unicodeWarnShown", false)) return;
         Zx.prefs(this).edit().putBoolean("unicodeWarnShown", true).apply();
-        new AlertDialog.Builder(this).setTitle("ТЕЛЕФОН ШЛЁТ SMS В ЮНИКОДЕ")
+        new ZxDialog(this).setTitle("ТЕЛЕФОН ШЛЁТ SMS В ЮНИКОДЕ")
                 .setMessage("Ваша прошивка кодирует ZX-кадры в Юникоде, поэтому каждая ZX-SMS уходит как 3 обычных (дороже).\n\n"
                         + "Исправить: Сообщения → Настройки → Дополнительно → «Кодировка SMS» / «Режим ввода» → «GSM-алфавит» или «Автоматически». "
                         + "Сообщения всё равно доходят — ZX-SMS их склеит.")
@@ -355,7 +358,7 @@ public class ChatActivity extends Activity {
         e.setMinLines(6);
         int p = Zx.dp(this, 12);
         e.setPadding(p, p, p, p);
-        new AlertDialog.Builder(this).setTitle("БЫСТРЫЕ ФРАЗЫ (ПО ОДНОЙ НА СТРОКУ)").setView(e)
+        new ZxDialog(this).setTitle("БЫСТРЫЕ ФРАЗЫ (ПО ОДНОЙ НА СТРОКУ)").setView(e)
                 .setPositiveButton("СОХРАНИТЬ", (d, w) -> Zx.prefs(this).edit().putString("phrases", e.getText().toString()).apply())
                 .setNeutralButton("КАК БЫЛО", (d, w) -> Zx.prefs(this).edit().remove("phrases").apply())
                 .setNegativeButton("ОТМЕНА", null).show();
@@ -413,7 +416,7 @@ public class ChatActivity extends Activity {
         }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);
-        dlg[0] = new AlertDialog.Builder(this).setTitle("СМАЙЛИКИ И ФРАЗЫ").setView(sv)
+        dlg[0] = new ZxDialog(this).setTitle("СМАЙЛИКИ И ФРАЗЫ").setView(sv)
                 .setNeutralButton("ИЗМЕНИТЬ ФРАЗЫ", (d, w) -> editPhrases())
                 .setNegativeButton("ОТМЕНА", null).show();
     }
@@ -445,7 +448,7 @@ public class ChatActivity extends Activity {
         e.setSingleLine(true);
         e.setText(my);
         e.setHint("Как вас подписать");
-        new AlertDialog.Builder(this).setTitle("ВИЗИТКА ZX (1 SMS)")
+        new ZxDialog(this).setTitle("ВИЗИТКА ZX (1 SMS)")
                 .setMessage("Собеседник получит ваше имя и отметку, что у вас установлен ZX-SMS — вы появитесь в его записной книжке.")
                 .setView(e)
                 .setPositiveButton("ПУСК", (d, w) -> {
@@ -509,7 +512,7 @@ public class ChatActivity extends Activity {
                 "ОБЫЧНОЙ SMS (БЕЗ ZX)",
                 "ВРУЧНУЮ: ПОКАЗАТЬ КАДРЫ (СПУТНИКОВЫЙ ТЕЛЕФОН)",
                 "ВСТАВИТЬ ПРИНЯТЫЕ КАДРЫ ИЗ БУФЕРА"};
-        new AlertDialog.Builder(this).setTitle("ДРУГИЕ РЕЖИМЫ").setItems(items, (d, w) -> {
+        new ZxDialog(this).setTitle("ДРУГИЕ РЕЖИМЫ").setItems(items, (d, w) -> {
             if (w == 2) {
                 pasteFrames();
                 return;
@@ -526,7 +529,7 @@ public class ChatActivity extends Activity {
     /** Обычная SMS без сжатия: прочитает любой телефон. Длинную можно отправить отдельными SMS (без MMS). */
     private void sendPlainDialog(final String t) {
         int plain = ZxCodec.plainSmsCount(t), zx = ZxCodec.partsFor(Zx.codec(this).bitLength(t));
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("ОТПРАВИТЬ ОБЫЧНОЙ SMS?")
+        AlertDialog.Builder b = new ZxDialog(this).setTitle("ОТПРАВИТЬ ОБЫЧНОЙ SMS?")
                 .setNegativeButton("ОТМЕНА", null);
         if (plain <= 1) {
             b.setMessage("Без сжатия ZX — прочитает любой телефон.\nОбычных SMS: 1 (через ZX: " + zx + ")")
@@ -611,7 +614,7 @@ public class ChatActivity extends Activity {
         }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("ZX-КАДРЫ: " + frames.size() + " SMS").setView(sv)
+        AlertDialog.Builder b = new ZxDialog(this).setTitle("ZX-КАДРЫ: " + frames.size() + " SMS").setView(sv)
                 .setNeutralButton("КОПИРОВАТЬ ВСЕ", (d, w) -> {
                     if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("zx", android.text.TextUtils.join("\n", frames)));
                     Toast.makeText(this, "Все части скопированы (по строке на часть)", Toast.LENGTH_LONG).show();
@@ -630,7 +633,7 @@ public class ChatActivity extends Activity {
             clip = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
         final String text = clip == null ? "" : clip.toString();
         if (ZxCodec.findFrames(text).isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("КАДРОВ НЕТ")
+            new ZxDialog(this).setTitle("КАДРОВ НЕТ")
                     .setMessage("В буфере обмена нет ZX-кадров. Скопируйте SMS целиком (начинается с «ZX») и повторите. "
                             + "Можно вставлять несколько частей сразу — каждую с новой строки.")
                     .setPositiveButton("OK", null).show();
@@ -666,7 +669,7 @@ public class ChatActivity extends Activity {
         if (geo != null) items.add("ОТКРЫТЬ НА КАРТЕ");
         if (m.out && m.err != null) items.add("ПОДРОБНЕЕ ОБ ОШИБКЕ");
         items.add("УДАЛИТЬ");
-        new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> {
+        new ZxDialog(this).setItems(items.toArray(new String[0]), (d, w) -> {
             String it = items.get(w);
             if (it.startsWith("КОП")) {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -692,7 +695,7 @@ public class ChatActivity extends Activity {
                 Sender.retry(this, m.id);
                 refresh();
             } else if (it.startsWith("ПОДР")) {
-                new AlertDialog.Builder(this).setTitle("ОШИБКА ОТПРАВКИ")
+                new ZxDialog(this).setTitle("ОШИБКА ОТПРАВКИ")
                         .setMessage(m.err + "\n\nУшло частей: " + m.sent + " из " + m.parts
                                 + "\n\nПолный журнал: главный экран → МЕНЮ → ЖУРНАЛ ОТПРАВКИ.\nСоветы для OPPO/Xiaomi: МЕНЮ → ЕСЛИ SMS НЕ УХОДЯТ.")
                         .setPositiveButton("OK", null).show();
@@ -836,13 +839,14 @@ public class ChatActivity extends Activity {
         LinearLayout.LayoutParams gl = Zx.lp(0, -2, 1);
         gl.leftMargin = Zx.dp(this, 6);
         actRow.addView(go, gl);
+        Zx.fitRow(actRow);
         LinearLayout.LayoutParams arl = Zx.lp(-1, -2, 0);
         arl.topMargin = Zx.dp(this, 10);
         box.addView(actRow, arl);
 
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);
-        final AlertDialog dlg = new AlertDialog.Builder(this).setView(sv).show();
+        final AlertDialog dlg = new ZxDialog(this).setView(sv).show();
 
         final Runnable[] recompute = new Runnable[1];
         recompute[0] = () -> {
@@ -958,6 +962,7 @@ public class ChatActivity extends Activity {
             svl.leftMargin = pad;
             bar.addView(save, svl);
         }
+        Zx.fitRow(bar);
         root.addView(bar);
         final boolean[] zx = {false};
         final Runnable show = () -> {
@@ -1155,7 +1160,12 @@ public class ChatActivity extends Activity {
             }
             hh.bubble.setBackground(Zx.block(ChatActivity.this, bg, true));
             String saved = m.kind != Db.KIND_SMS && m.plain > m.parts ? " • ЭКОНОМИЯ " + (m.plain - m.parts) : "";
-            hh.meta.setText(Zx.time(m.ts) + " • " + m.parts + " SMS" + extra + saved + (st.isEmpty() ? "" : "\n" + st));
+            // подпись — не шире содержимого пузыря, иначе в узком пузыре (картинка, формула) вторая строка обрезается
+            ViewGroup.LayoutParams ip = hh.img.getLayoutParams();
+            hh.meta.setMaxWidth(hh.img.getVisibility() == View.VISIBLE && ip != null && ip.width > 0
+                    ? Math.max(ip.width, Zx.dp(ChatActivity.this, 200)) : maxW);
+            hh.meta.setText(Zx.metaLine(Zx.time(m.ts), m.parts + " SMS", extra.replaceFirst("^ • ", ""), saved.replaceFirst("^ • ", ""))
+                    + (st.isEmpty() ? "" : "\n" + st));
             hh.bubble.setLayoutParams(hh.lp);
             return cv;
         }

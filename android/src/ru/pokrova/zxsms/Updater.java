@@ -81,7 +81,7 @@ public final class Updater {
 
     /** Пункт меню «ОБНОВЛЕНИЕ»: объяснить и открыть сайт в браузере. */
     public static void check(final Activity a) {
-        new AlertDialog.Builder(a)
+        new ZxDialog(a)
                 .setTitle("ОБНОВЛЕНИЕ")
                 .setMessage("У вас ZX-SMS " + myVersionName(a) + ".\n\n"
                         + "У приложения специально нет доступа к интернету — оно физически не может никуда отправить ваши SMS. "

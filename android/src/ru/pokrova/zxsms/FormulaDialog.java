@@ -122,6 +122,7 @@ public final class FormulaDialog {
         LinearLayout.LayoutParams gl = Zx.lp(0, -2, 1);
         gl.leftMargin = Zx.dp(a, 6);
         act.addView(go, gl);
+        Zx.fitRow(act);
         LinearLayout.LayoutParams al = Zx.lp(-1, -2, 0);
         al.topMargin = Zx.dp(a, 10);
         box.addView(act, al);
@@ -132,7 +133,7 @@ public final class FormulaDialog {
 
         ScrollView sv = new ScrollView(a);
         sv.addView(box);
-        final AlertDialog dlg = new AlertDialog.Builder(a).setView(sv).show();
+        final AlertDialog dlg = new ZxDialog(a).setView(sv).show();
 
         final Runnable upd = () -> {
             String f = in.getText().toString().trim();

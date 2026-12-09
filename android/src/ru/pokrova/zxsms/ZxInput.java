@@ -91,17 +91,20 @@ public class ZxInput extends EditText {
         if (getSelectionStart() != getSelectionEnd()) return; // при выделении — без курсора
         int line = l.getLineForOffset(sel);
         float x = getCompoundPaddingLeft() + l.getPrimaryHorizontal(sel);
-        int top = getExtendedPaddingTop() + l.getLineTop(line);
+        // getLineBounds учитывает отступы И вертикальное выравнивание поля (EditText центрирует текст по высоте) —
+        // без этого «L» рисовалась выше строки
+        android.graphics.Rect lb = new android.graphics.Rect();
+        float base = getLineBounds(line, lb);
         Paint tp = getPaint();
         Paint.FontMetrics fm = tp.getFontMetrics();
-        float base = getExtendedPaddingTop() + l.getLineBaseline(line);
-        float cellTop = Math.max(top, base + fm.ascent), cellBottom = base + fm.descent;
+        float cellTop = base + fm.ascent, cellBottom = base + fm.descent;
         int text = getCurrentTextColor();
         ink.setColor(text);
         if (sel < length() && getText().charAt(sel) != '\n') {
-            // курсор внутри строки — узкая полоса, чтобы не закрыть букву
+            // курсор внутри строки — узкая полоса в пустой колонке справа от предыдущей буквы
+            // (у пиксельного шрифта она есть у каждой буквы), чтобы не закрыть следующую
             float w = Math.max(2f, tp.getTextSize() / 8f);
-            canvas.drawRect(x, cellTop, x + w, cellBottom, ink);
+            canvas.drawRect(x - w, cellTop, x, cellBottom, ink);
             return;
         }
         // в конце текста — инверсная «L» шириной в одну букву

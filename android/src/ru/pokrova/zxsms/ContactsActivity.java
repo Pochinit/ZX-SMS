@@ -76,6 +76,7 @@ public class ContactsActivity extends Activity {
         LinearLayout.LayoutParams il = Zx.lp(0, -2, 1);
         il.leftMargin = Zx.dp(this, 6);
         bar.addView(inv, il);
+        Zx.fitRow(bar);
         setContentView(root);
     }
 
@@ -93,13 +94,13 @@ public class ContactsActivity extends Activity {
     }
 
     private void menu(final Db.Contact c) {
-        new AlertDialog.Builder(this).setTitle(c.title())
+        new ZxDialog(this).setTitle(c.title())
                 .setItems(new String[]{"НАПИСАТЬ", "ПЕРЕИМЕНОВАТЬ", "ПРИГЛАСИТЬ (ОБЫЧНАЯ SMS)", "УДАЛИТЬ ИЗ КНИГИ"}, (d, w) -> {
                     if (w == 0) open(c);
                     else if (w == 1) {
                         final EditText e = new EditText(this);
                         e.setText(c.name == null ? "" : c.name);
-                        new AlertDialog.Builder(this).setTitle("Имя").setView(e).setPositiveButton("OK", (d2, w2) -> {
+                        new ZxDialog(this).setTitle("Имя").setView(e).setPositiveButton("OK", (d2, w2) -> {
                             Db.get(this).rename(c.k, e.getText().toString().trim());
                             onResume();
                         }).setNegativeButton("ОТМЕНА", null).show();
@@ -116,7 +117,7 @@ public class ContactsActivity extends Activity {
         final String text = "Привет! Я пользуюсь ZX-SMS — чат через SMS без интернета, в одной SMS до 360 букв, картинки и голос. "
                 + "Скачать: покрова.рф/zxsms";
         if (SmsStore.isDefault(this) && phone != null) { // мы и есть SMS-приложение — шлём сами обычной SMS
-            new AlertDialog.Builder(this).setTitle("ПРИГЛАШЕНИЕ (ОБЫЧНАЯ SMS)").setMessage(text)
+            new ZxDialog(this).setTitle("ПРИГЛАШЕНИЕ (ОБЫЧНАЯ SMS)").setMessage(text)
                     .setPositiveButton("ОТПРАВИТЬ", (d, w) -> {
                         String k = Zx.keyOf(phone);
                         Db.get(this).ensureChat(k, phone, null);
@@ -166,7 +167,7 @@ public class ContactsActivity extends Activity {
                 Toast.makeText(this, "Нет приложения контактов", Toast.LENGTH_SHORT).show();
             }
         });
-        new AlertDialog.Builder(this).setView(box).setPositiveButton("СОХРАНИТЬ", (d, w) -> {
+        new ZxDialog(this).setView(box).setPositiveButton("СОХРАНИТЬ", (d, w) -> {
             String ph = dlgPhone.getText().toString().trim();
             if (Zx.keyOf(ph).length() < 3) {
                 Toast.makeText(this, "Введите номер", Toast.LENGTH_SHORT).show();

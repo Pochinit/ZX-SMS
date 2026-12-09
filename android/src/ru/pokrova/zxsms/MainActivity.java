@@ -114,6 +114,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ml = Zx.lp(-2, -2, 0);
         ml.leftMargin = Zx.dp(this, 6);
         bar.addView(bMenu, ml);
+        Zx.fitRow(bar);
 
         if (saved == null) {
             final Loader ld = new Loader(this);
@@ -206,7 +207,7 @@ public class MainActivity extends Activity {
         if (Zx.prefs(this).getBoolean("askedOnce", false)
                 && !shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS)
                 && checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
-            new AlertDialog.Builder(this)
+            new ZxDialog(this)
                     .setTitle("Доступ к SMS")
                     .setMessage("Система больше не показывает запрос. Откройте «О приложении» → Разрешения → SMS → Разрешить.\n\n"
                             + "Если пункт серый (Android 13+): в «О приложении» нажмите ⋮ вверху справа → «Разрешить ограниченные настройки», затем включите SMS.")
@@ -272,7 +273,7 @@ public class MainActivity extends Activity {
             openChat(k);
         });
         box.addView(bOpen, el);
-        newDlg = new AlertDialog.Builder(this).setView(box).show();
+        newDlg = new ZxDialog(this).setView(box).show();
     }
 
     @Override
@@ -297,11 +298,11 @@ public class MainActivity extends Activity {
 
     // ---------------- меню чата ----------------
     private void chatMenu(final Db.Chat ch) {
-        new AlertDialog.Builder(this)
+        new ZxDialog(this)
                 .setTitle(ch.title())
                 .setItems(new String[]{"ПЕРЕИМЕНОВАТЬ", "УДАЛИТЬ ЧАТ"}, (d, w) -> {
                     if (w == 0) rename(ch);
-                    else new AlertDialog.Builder(this).setMessage("Удалить переписку с " + ch.title() + "?")
+                    else new ZxDialog(this).setMessage("Удалить переписку с " + ch.title() + "?")
                             .setPositiveButton("УДАЛИТЬ", (d2, w2) -> {
                                 Db.get(this).deleteChat(ch.k);
                                 refresh();
@@ -313,7 +314,7 @@ public class MainActivity extends Activity {
         final EditText e = new EditText(this);
         e.setText(ch.name == null ? "" : ch.name);
         e.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle("Имя для " + ch.phone).setView(e)
+        new ZxDialog(this).setTitle("Имя для " + ch.phone).setView(e)
                 .setPositiveButton("OK", (d, w) -> {
                     Db.get(this).rename(ch.k, e.getText().toString().trim());
                     refresh();
@@ -340,7 +341,7 @@ public class MainActivity extends Activity {
                 "КАК ЭТО РАБОТАЕТ",
                 "♥ ПОДДЕРЖАТЬ АВТОРА"
         };
-        new AlertDialog.Builder(this).setTitle("ZX-SMS v" + Updater.myVersionName(this)).setItems(items, (d, w) -> {
+        new ZxDialog(this).setTitle("ZX-SMS v" + Updater.myVersionName(this)).setItems(items, (d, w) -> {
             switch (w) {
                 case 0:
                     Updater.check(this);
@@ -409,14 +410,14 @@ public class MainActivity extends Activity {
         tv.setBackgroundColor(Zx.MAGENTA);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(tv);
-        new AlertDialog.Builder(this).setTitle("♥ ПОДДЕРЖАТЬ АВТОРА").setView(sv)
+        new ZxDialog(this).setTitle("♥ ПОДДЕРЖАТЬ АВТОРА").setView(sv)
                 .setPositiveButton("ОТКРЫТЬ ЮMONEY", (d, w) -> Updater.open(this, Updater.DONATE))
                 .setNegativeButton("ПОЗЖЕ", null).show();
     }
 
     /** Выбор оформления. Экран пересоздаётся сразу. */
     private void themeDialog() {
-        new AlertDialog.Builder(this).setTitle("ОФОРМЛЕНИЕ")
+        new ZxDialog(this).setTitle("ОФОРМЛЕНИЕ")
                 .setSingleChoiceItems(new String[]{
                         "ZX SPECTRUM — как в 1982-м",
                         "ЖК-ЭКРАН — тёмные чернила на оливковом стекле",
@@ -436,7 +437,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "ZX-SMS снова работает со всеми SIM", Toast.LENGTH_LONG).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("ТОЛЬКО ОДНА SIM")
+        new ZxDialog(this).setTitle("ТОЛЬКО ОДНА SIM")
                 .setMessage("ZX-SMS будет отправлять и принимать ZX-сообщения только через выбранную SIM. "
                         + "ZX-кадры, пришедшие на другую SIM, приложение пропустит — их покажет обычное SMS-приложение.\n\n"
                         + "Учтите: Android не умеет давать доступ к SMS «на одну SIM» — разрешение одно на весь телефон. "
@@ -473,7 +474,7 @@ public class MainActivity extends Activity {
         tv.setBackgroundColor(Zx.BLACK);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(tv);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(first ? "ДОБРО ПОЖАЛОВАТЬ В ZX-SMS" : "БЕЗОПАСНОСТЬ").setView(sv)
+        AlertDialog.Builder b = new ZxDialog(this).setTitle(first ? "ДОБРО ПОЖАЛОВАТЬ В ZX-SMS" : "БЕЗОПАСНОСТЬ").setView(sv)
                 .setCancelable(!first)
                 .setPositiveButton("ПОНЯТНО", (d, w) -> Zx.prefs(this).edit().putBoolean("privacyOk", true).apply());
         if (first) b.setNeutralButton("ОФОРМЛЕНИЕ", (d, w) -> {
@@ -485,7 +486,7 @@ public class MainActivity extends Activity {
 
     private void defaultSmsDialog() {
         boolean on = SmsStore.isDefault(this);
-        new AlertDialog.Builder(this).setTitle("ОСНОВНОЕ SMS-ПРИЛОЖЕНИЕ")
+        new ZxDialog(this).setTitle("ОСНОВНОЕ SMS-ПРИЛОЖЕНИЕ")
                 .setMessage(on
                         ? "ZX-SMS сейчас основное SMS-приложение: ZX-кадры в общей переписке отмечаются прочитанными, как только вы читаете их здесь, "
                         + "обычные SMS тоже приходят сюда.\n\nВернуть прежнее приложение: Настройки → Приложения по умолчанию → SMS."
@@ -508,7 +509,7 @@ public class MainActivity extends Activity {
         tv.setBackgroundColor(Zx.BLACK);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(tv);
-        new AlertDialog.Builder(this).setTitle(title).setView(sv).setPositiveButton("OK", null).show();
+        new ZxDialog(this).setTitle(title).setView(sv).setPositiveButton("OK", null).show();
     }
 
     private void sendHelp() {
@@ -539,7 +540,7 @@ public class MainActivity extends Activity {
         final EditText e = new EditText(this);
         e.setSingleLine(true);
         e.setText(Zx.prefs(this).getString("myName", ""));
-        new AlertDialog.Builder(this).setTitle("ИМЯ ДЛЯ ВИЗИТКИ ZX").setView(e)
+        new ZxDialog(this).setTitle("ИМЯ ДЛЯ ВИЗИТКИ ZX").setView(e)
                 .setPositiveButton("OK", (d, w) -> Zx.prefs(this).edit().putString("myName", e.getText().toString().trim()).apply())
                 .setNegativeButton("ОТМЕНА", null).show();
     }
@@ -565,7 +566,7 @@ public class MainActivity extends Activity {
         tv.setBackgroundColor(Zx.BLACK);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(tv);
-        new AlertDialog.Builder(this).setView(sv).setPositiveButton("OK", null).show();
+        new ZxDialog(this).setView(sv).setPositiveButton("OK", null).show();
     }
 
     private void about() {
@@ -611,7 +612,7 @@ public class MainActivity extends Activity {
         tv.setBackgroundColor(Zx.BLUE);
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(tv);
-        new AlertDialog.Builder(this).setView(sv).setPositiveButton("OK", null).show();
+        new ZxDialog(this).setView(sv).setPositiveButton("OK", null).show();
     }
 
     // ---------------- список ----------------
@@ -736,10 +737,10 @@ public class MainActivity extends Activity {
             cv.drawText("Program: ZX-SMS", w / 2f, h / 2f - Zx.dp(getContext(), 20), tp);
             tp.setColor(Zx.BLUE);
             cv.drawText(t < 700 ? "LOADING..." : "Bytes: " + Math.min(99999, (t - 700) * 37), w / 2f, h / 2f + Zx.dp(getContext(), 10), tp);
-            tp.setColor(0xFF000000);
+            tp.setColor(Zx.BLACK);
             cv.drawText("Приложение создал GeX", w / 2f, h / 2f + Zx.dp(getContext(), 50), tp);
             cv.drawText("г. Севастополь, 2026", w / 2f, h / 2f + Zx.dp(getContext(), 72), tp);
-            tp.setColor(0xFF606060);
+            tp.setColor(Zx.mix(Zx.WHITE, Zx.BLACK, 0.55f));
             cv.drawText("тап — пропустить", w / 2f, h - m * 2 - Zx.dp(getContext(), 16), tp);
             if (t > 2200) finishLoad();
             else postInvalidateOnAnimation();

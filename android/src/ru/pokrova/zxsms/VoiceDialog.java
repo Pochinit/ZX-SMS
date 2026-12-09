@@ -71,11 +71,12 @@ public final class VoiceDialog {
         LinearLayout.LayoutParams gl = Zx.lp(0, -2, 1);
         gl.leftMargin = Zx.dp(a, 6);
         act.addView(go, gl);
+        Zx.fitRow(act);
         LinearLayout.LayoutParams al = Zx.lp(-1, -2, 0);
         al.topMargin = Zx.dp(a, 10);
         box.addView(act, al);
 
-        final AlertDialog dlg = new AlertDialog.Builder(a).setView(box).setCancelable(false).show();
+        final AlertDialog dlg = new ZxDialog(a).setView(box).setCancelable(false).show();
 
         final int[] mode = {Zx.prefs(a).getInt("voiceMode", ZxVoice.MODE_1300)};
         final short[][] pcm = {null};

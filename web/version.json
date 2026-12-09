@@ -1,10 +1,10 @@
 {
-  "versionCode": 9,
-  "versionName": "3.4",
+  "versionCode": 10,
+  "versionName": "3.4.1",
   "webVersion": "3.4",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "a829135219698478519e8ac973ff05e7b890270606184cbfbe977f26fc323fdd",
+  "sha256": "2eb3dfdbcdb54f81d4ca31212e2f5b9d9948fcebda58f2e7102a3849cb0dcc95",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Кнопка ГДЕ: координаты со спутников без интернета; быстрые фразы; координаты открываются на карте; ручной режим для спутниковых телефонов; длинная SMS не превращается в MMS"
+  "notes": "Аккуратнее: кнопки в один ряд, курсор «L» в строке, окна в стиле темы; ГДЕ — координаты без интернета; быстрые фразы"
 }

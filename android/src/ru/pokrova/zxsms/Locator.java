@@ -65,7 +65,7 @@ public final class Locator {
         try {
             a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + ll + "?q=" + ll + "(ZX-SMS)")));
         } catch (Exception e) {
-            new AlertDialog.Builder(a).setTitle("НЕТ ПРИЛОЖЕНИЯ КАРТ")
+            new ZxDialog(a).setTitle("НЕТ ПРИЛОЖЕНИЯ КАРТ")
                     .setMessage("Координаты: " + ll + "\n\nУстановите карты, которые работают без интернета, например OsmAnd или Organic Maps.")
                     .setPositiveButton("OK", null).show();
         }
@@ -83,7 +83,7 @@ public final class Locator {
         boolean gps = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
         boolean net = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         if (!gps && !net) {
-            new AlertDialog.Builder(a).setTitle("ГЕОПОЗИЦИЯ ВЫКЛЮЧЕНА")
+            new ZxDialog(a).setTitle("ГЕОПОЗИЦИЯ ВЫКЛЮЧЕНА")
                     .setMessage("Включите «Местоположение» в настройках. GPS работает и без интернета — нужно только видеть небо.")
                     .setPositiveButton("НАСТРОЙКИ", (d, w) -> {
                         try {
@@ -113,7 +113,7 @@ public final class Locator {
             Toast.makeText(a, "Геопозиция недоступна: " + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
-        fix.dialog = new AlertDialog.Builder(a).setTitle("ИЩУ СПУТНИКИ...")
+        fix.dialog = new ZxDialog(a).setTitle("ИЩУ СПУТНИКИ...")
                 .setMessage("Без интернета GPS ловит дольше — до полуминуты. Лучше выйти на открытое место.")
                 .setNegativeButton("ОТМЕНА", (d, w) -> fix.cancel())
                 .setCancelable(false).show();

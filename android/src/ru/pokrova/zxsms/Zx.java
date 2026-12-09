@@ -205,10 +205,67 @@ public final class Zx {
         return ld;
     }
 
+    /**
+     * Ряд кнопок: надписи в одну строку и одним кеглем. Если какая-то не влезает (узкий экран, шесть кнопок в ряд),
+     * шрифт уменьшается у всех кнопок ряда сразу — ряд остаётся ровным. Выравнивание по базовой линии текста
+     * отключено: иначе кнопка с другой высотой строки «проваливается» ниже соседей.
+     */
+    public static void fitRow(final LinearLayout row) {
+        row.setBaselineAligned(false);
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View v = row.getChildAt(i);
+            if (!(v instanceof TextView)) continue;
+            TextView t = (TextView) v;
+            t.setSingleLine(true);
+            t.setEllipsize(null);
+            t.setTag(R_BASE_SIZE, t.getTextSize());
+        }
+        row.addOnLayoutChangeListener((v, l, top, r, b, ol, ot, or, ob) -> {
+            if (r - l == or - ol) return; // ширина ряда не менялась
+            row.post(() -> {
+                float scale = 1f;
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    View c = row.getChildAt(i);
+                    if (!(c instanceof TextView) || c.getWidth() == 0) continue;
+                    TextView t = (TextView) c;
+                    float base = (Float) t.getTag(R_BASE_SIZE), now = t.getTextSize();
+                    float need = t.getPaint().measureText(t.getText().toString()) * base / now;
+                    float avail = t.getWidth() - t.getTotalPaddingLeft() - t.getTotalPaddingRight();
+                    if (need > 0 && avail > 0) scale = Math.min(scale, avail / need);
+                }
+                for (int i = 0; i < row.getChildCount(); i++) {
+                    View c = row.getChildAt(i);
+                    if (!(c instanceof TextView)) continue;
+                    TextView t = (TextView) c;
+                    float want = (Float) t.getTag(R_BASE_SIZE) * scale * (scale < 1f ? 0.96f : 1f);
+                    if (Math.abs(t.getTextSize() - want) > 0.5f) t.setTextSize(TypedValue.COMPLEX_UNIT_PX, want);
+                }
+            });
+        });
+    }
+
+    /** Ключ тега для исходного кегля кнопки (свой id, чтобы не конфликтовать с setTag(Object)). */
+    private static final int R_BASE_SIZE = 0x7f0f0001;
+
     /** Большая кнопка: при нажатии — INVERSE VIDEO, как курсор на Спектруме. */
     public static TextView button(Context c, String label, int bg, int fg) {
+        if (theme(c) == THEME_LCD) { // ЖК-экран не умеет цвета: все кнопки — тёмная плашка со светлыми буквами
+            bg = mix(B_WHITE, BLACK, 0.08f);
+            fg = BLACK;
+        }
         final TextView b = text(c, label, 13, fg);
         b.setGravity(Gravity.CENTER);
+        // в ряду кнопок не выравнивать по базовой линии текста: иначе кнопка в две строки «проваливается» ниже соседей
+        b.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                if (v.getParent() instanceof LinearLayout) ((LinearLayout) v.getParent()).setBaselineAligned(false);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+            }
+        });
         b.setMinHeight(dp(c, 56));
         b.setMinWidth(dp(c, 56));
         int p = dp(c, 14);
@@ -446,6 +503,20 @@ public final class Zx {
         return android.graphics.Bitmap.createBitmap(ZxImage.zxify(p, tw, th), tw, th, android.graphics.Bitmap.Config.ARGB_8888);
     }
 
+    /**
+     * Подпись из частей «08.12 16:21 • 1 SMS • ФОРМУЛА»: переносится только между частями, и новая строка
+     * начинается с «•» — точка не повисает в конце строки, а «1 SMS» не разрывается.
+     */
+    public static String metaLine(String... parts) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p == null || p.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(" •\u00A0");
+            sb.append(p.trim().replace(' ', '\u00A0'));
+        }
+        return sb.toString();
+    }
+
     // ---------------- текст для общей переписки Android ----------------
 
     /**
@@ -618,6 +689,8 @@ public final class Zx {
         double[] geo = Locator.find(s); // координаты — подчёркнуты: по нажатию откроется карта
         if (geo != null) {
             if (sb == null) sb = new android.text.SpannableStringBuilder(s);
+            for (int i = (int) geo[2]; i < (int) geo[3]; i++) // не разрывать координаты переносом строки
+                if (sb.charAt(i) == ' ') sb.replace(i, i + 1, "\u00A0");
             sb.setSpan(new android.text.style.UnderlineSpan(), (int) geo[2], (int) geo[3], android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return sb == null ? s : sb;

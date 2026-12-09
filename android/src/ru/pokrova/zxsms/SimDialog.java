@@ -41,7 +41,7 @@ public final class SimDialog {
             return;
         }
         int cur = ids.indexOf(Sender.simId(a));
-        new AlertDialog.Builder(a).setTitle("SIM ДЛЯ ZX-SMS")
+        new ZxDialog(a).setTitle("SIM ДЛЯ ZX-SMS")
                 .setSingleChoiceItems(names.toArray(new String[0]), Math.max(0, cur), (d, w) -> {
                     Zx.prefs(a).edit().putInt("subId", ids.get(w)).apply();
                     d.dismiss();
