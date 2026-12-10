@@ -1,10 +1,10 @@
 {
-  "versionCode": 11,
-  "versionName": "3.5",
-  "webVersion": "3.5",
+  "versionCode": 12,
+  "versionName": "3.6",
+  "webVersion": "3.6",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "26a20c29290c227e6953fa0fdb9f02993e1e2d231c22918f528a6da5a9e4d978",
+  "sha256": "e284306da3c938f71f3729560878fd43b2c6db4e0529777377690536d9015b15",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Обычной SMS, если так дешевле; звуки под каждую тему; свой звук нового сообщения"
+  "notes": "Рисунки вектором: РИС пальцем и ЗАГР → ВЕКТОР; тема TELEGRAM; меню с разделами; звуки загрузки; исправлено вечное «ПРИНИМАЮ ЧАСТИ»"
 }

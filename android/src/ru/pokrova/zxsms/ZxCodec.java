@@ -40,7 +40,7 @@ public final class ZxCodec {
     private static final int V2_HDR = 3 + 12 + 4 + 4, V2_PAYLOAD = FRAME_BITS - V2_HDR - CRC_BITS; // 959
 
     public static final int TYPE_BITS = 3;
-    public static final int TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4;
+    public static final int TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5;
     public static final int PLATFORM_ANDROID = 0, PLATFORM_IPHONE = 1, PLATFORM_WEB = 2;
 
     private static final String GSM_BASIC =
@@ -211,6 +211,7 @@ public final class ZxCodec {
         public String text;                 // текст, формула (в линейной записи), имя в маяке
         public ZxImage.Picture picture;
         public ZxVoice.Voice voice;
+        public ZxVector.Drawing drawing;    // вектор: исходные фигуры (picture — они же, нарисованные)
         public int platform;                // для маяка
     }
 
@@ -412,6 +413,10 @@ public final class ZxCodec {
             case TYPE_BEACON:
                 c.platform = d.bits(2);
                 c.text = text.decompress(d);
+                break;
+            case TYPE_VECTOR:
+                c.drawing = ZxVector.decode(d);
+                c.picture = ZxVector.render(c.drawing, ZxVector.RENDER_SIDE);
                 break;
             default:
                 throw new IllegalArgumentException("неизвестный тип " + c.type);

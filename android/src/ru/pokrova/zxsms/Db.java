@@ -67,7 +67,13 @@ public final class Db extends SQLiteOpenHelper {
         public int unread;
 
         public String title() {
+            if (Zx.isAuthor(k)) return Zx.AUTHOR_NAME;
             return name != null && !name.isEmpty() ? name : phone;
+        }
+
+        /** Вторая строка под именем: номер, а у автора — подпись без номера. */
+        public String sub() {
+            return Zx.isAuthor(k) ? "АВТОР ZX-SMS" : phone;
         }
     }
 
@@ -404,7 +410,7 @@ public final class Db extends SQLiteOpenHelper {
     public synchronized List<boolean[]> addFragment(String sender, ZxCodec.Frame f) {
         SQLiteDatabase db = getWritableDatabase();
         long now = System.currentTimeMillis();
-        db.delete("frags", "ts<?", new String[]{String.valueOf(now - 3L * 24 * 3600 * 1000)});
+        purgeStaleFrags(db, null);
         ContentValues v = new ContentValues();
         v.put("sender", sender);
         v.put("mid", f.msgId * 8 + f.version); // разные версии не смешиваем
@@ -432,10 +438,53 @@ public final class Db extends SQLiteOpenHelper {
         return list;
     }
 
-    public synchronized int pendingParts(String sender) {
-        Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM frags WHERE sender=?", new String[]{sender});
-        int n = c.moveToFirst() ? c.getInt(0) : 0;
+    /** Недособранное сообщение: сколько частей пришло из скольких и когда последняя. */
+    public static final class Pending {
+        public int got, total;
+        public long last;
+    }
+
+    /** Сколько ждать недостающие части: SMS иногда задерживаются, но не на двое суток. */
+    public static final long FRAG_TTL = 2L * 24 * 3600 * 1000;
+
+    /**
+     * Недособранные сообщения собеседника (свежие первыми). Заодно выбрасывает те, к которым части
+     * не приходили дольше FRAG_TTL: отправитель мог удалить сообщение, и остальные части не придут никогда.
+     */
+    public synchronized List<Pending> pending(String sender) {
+        SQLiteDatabase db = getWritableDatabase();
+        purgeStaleFrags(db, sender);
+        List<Pending> out = new ArrayList<>();
+        Cursor c = db.rawQuery("SELECT COUNT(DISTINCT idx), total, MAX(ts) FROM frags WHERE sender=? GROUP BY mid, total ORDER BY MAX(ts) DESC",
+                new String[]{sender});
+        while (c.moveToNext()) {
+            Pending p = new Pending();
+            p.got = c.getInt(0);
+            p.total = c.getInt(1);
+            p.last = c.getLong(2);
+            out.add(p);
+        }
         c.close();
-        return n;
+        return out;
+    }
+
+    /**
+     * Убрать группы частей, к которым давно ничего не приходило (срок — от последней части группы, а не от первой).
+     * sender == null — у всех собеседников. Ключ группы — mid*64+total (total <= 32; без row values: SQLite в Android 6 их не знает).
+     */
+    private void purgeStaleFrags(SQLiteDatabase db, String sender) {
+        Long edge = System.currentTimeMillis() - FRAG_TTL; // числом: строковый параметр SQLite сравнил бы как текст
+        if (sender == null) {
+            db.execSQL("DELETE FROM frags WHERE sender||':'||(mid*64+total) IN "
+                    + "(SELECT sender||':'||(mid*64+total) FROM frags GROUP BY sender, mid, total HAVING MAX(ts) < ?)", new Object[]{edge});
+        } else {
+            db.execSQL("DELETE FROM frags WHERE sender=? AND mid*64+total IN "
+                    + "(SELECT mid*64+total FROM frags WHERE sender=? GROUP BY mid, total HAVING MAX(ts) < ?)", new Object[]{sender, sender, edge});
+        }
+    }
+
+    /** Отбросить все недособранные сообщения собеседника (по просьбе человека). */
+    public synchronized void dropPending(String sender) {
+        getWritableDatabase().delete("frags", "sender=?", new String[]{sender});
     }
 }

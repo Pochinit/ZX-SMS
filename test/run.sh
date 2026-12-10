@@ -11,7 +11,7 @@ OUT=build/test
 rm -rf "$OUT" && mkdir -p "$OUT/classes"
 
 # Кодек — чистая Java: компилируем только его, без android.jar
-CODEC=(android/src/ru/pokrova/zxsms/Zx{Codec,Model,Image,Wave,Voice,Math}.java)
+CODEC=(android/src/ru/pokrova/zxsms/Zx{Codec,Model,Image,Wave,Voice,Math,Vector}.java)
 javac -encoding UTF-8 -nowarn -d "$OUT/classes" "${CODEC[@]}" test/java/CodecTest.java
 
 JAVA=(java -Dstdout.encoding=UTF-8 -Dzx.assets=android/assets -cp "$OUT/classes" CodecTest)

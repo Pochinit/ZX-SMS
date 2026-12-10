@@ -1,6 +1,6 @@
 /*
  * ZX-SMS протокол v3 (читает и v2) — JavaScript-версия, бит-в-бит совместима с
- * ZxCodec.java / ZxModel.java / ZxImage.java / ZxWave.java / ZxVoice.java.
+ * ZxCodec.java / ZxModel.java / ZxImage.java / ZxWave.java / ZxVoice.java / ZxVector.java.
  * Работает в браузере (window.ZX) и в Node (module.exports).
  * Приложение создал GeX, г. Севастополь, 2026.
  */
@@ -13,7 +13,7 @@
   var PAYLOAD_BITS = FRAME_BITS - HDR_BITS - CRC_BITS; // 957
   var V2_HDR = 23, V2_PAYLOAD = FRAME_BITS - V2_HDR - CRC_BITS; // 959
   var MAX_PARTS = 32, TYPE_BITS = 3;
-  var TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4;
+  var TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5;
   var PLATFORM_ANDROID = 0, PLATFORM_IPHONE = 1, PLATFORM_WEB = 2;
 
   var GSM_BASIC = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?' +
@@ -1089,6 +1089,7 @@
     else if (r.type === TYPE_FORMULA) r.text = this.formula.decompress(d);
     else if (r.type === TYPE_VOICE) r.voice = voiceDecode(d);
     else if (r.type === TYPE_BEACON) { r.platform = d.bits(2); r.text = this.model.decompress(d); }
+    else if (r.type === TYPE_VECTOR) { r.drawing = V.decode(d); r.picture = V.render(r.drawing, V.RENDER_SIDE); }
     else throw new Error('неизвестный тип ' + r.type);
     return r;
   };
@@ -1106,9 +1107,528 @@
     return this.decodeStream(all, all.length, frs[0].version);
   };
 
+
+  // ================================================================ ВЕКТОР (ZxVector.java), тип 5
+  var V = (function () {
+    var PT = 1 << 16;
+    var WIDTHS = [0.006, 0.010, 0.016, 0.024, 0.035, 0.05, 0.07, 0.1];
+    var RENDER_SIDE = 480, SS = 3;
+    function Bin() { this.c0 = 1; this.c1 = 1; }
+    Bin.prototype.p0 = function () { var p = Math.floor(PT * this.c0 / (this.c0 + this.c1)); return Math.max(24, Math.min(PT - 24, p)); };
+    Bin.prototype.update = function (bit) {
+      if (bit === 0) this.c0 += 2; else this.c1 += 2;
+      if (this.c0 + this.c1 > 1000) { this.c0 = (this.c0 + 1) >> 1; this.c1 = (this.c1 + 1) >> 1; }
+    };
+    function EncC(e) { this.e = e; }
+    EncC.prototype.bit = function (b, bit) { var p = b.p0(); if (bit === 0) this.e.encode(0, p, PT); else this.e.encode(p, PT, PT); b.update(bit); return bit; };
+    EncC.prototype.raw = function (v, n) { this.e.bits(v, n); return v; };
+    EncC.prototype.over = function () { return false; };
+    function DecC(d) { this.d = d; }
+    DecC.prototype.bit = function (b) {
+      var p = b.p0(), bit = this.d.target(PT) < p ? 0 : 1;
+      if (bit === 0) this.d.consume(0, p, PT); else this.d.consume(p, PT, PT);
+      b.update(bit); return bit;
+    };
+    DecC.prototype.raw = function (v, n) { if (this.d.overrun()) throw new Error('вектор: поток кончился'); return this.d.bits(n); };
+    DecC.prototype.over = function () { return this.d.overrun(); };
+
+    function Num() { this.zero = new Bin(); this.sign = new Bin(); this.pre = []; for (var i = 0; i < 20; i++) this.pre.push(new Bin()); }
+    Num.prototype.u = function (c, v) {
+      var m = v + 1, nb = 0;
+      while ((m >> (nb + 1)) !== 0) nb++;
+      var got = 0;
+      for (;;) {
+        var one = c.bit(this.pre[Math.min(got, 19)], got < nb ? 1 : 0);
+        if (one === 0) break;
+        if (++got > 24) throw new Error('вектор: число вне диапазона');
+      }
+      var rest = got === 0 ? 0 : c.raw(m & ((1 << got) - 1), got);
+      return ((1 << got) | rest) - 1;
+    };
+    Num.prototype.s = function (c, v) {
+      if (c.bit(this.zero, v === 0 ? 1 : 0) === 1) return 0;
+      var neg = c.bit(this.sign, v < 0 ? 1 : 0);
+      var m = this.u(c, Math.abs(v) - 1) + 1;
+      return neg === 1 ? -m : m;
+    };
+    function Sym(bits) { this.bits = bits; this.t = []; for (var i = 0; i < (1 << Math.max(bits, 1)); i++) this.t.push(new Bin()); }
+    Sym.prototype.code = function (c, v) {
+      var node = 1;
+      for (var i = this.bits - 1; i >= 0; i--) { var b = c.bit(this.t[node], (v >> i) & 1); node = (node << 1) | b; }
+      return node - (1 << this.bits);
+    };
+    function log2ceil(k) { var b = 0; while ((1 << b) < k) b++; return b; }
+    function tz(v) { var n = 0; while (v > 1 && (v & 1) === 0) { v >>= 1; n++; } return n; }
+
+    function walk(c, d, decoding) {
+      var g = c.raw(0, 2);
+      if (g !== 0) throw new Error('вектор: неизвестный формат ' + g);
+      var gsh = c.raw(tz(d.grid >> 6), 2);
+      d.grid = 64 << gsh;
+      var gb = 6 + gsh;
+      d.w = c.raw(d.w - 1, gb) + 1;
+      d.h = c.raw(d.h - 1, gb) + 1;
+      d.smooth = c.raw(d.smooth ? 1 : 0, 1) === 1;
+      var k = c.raw(d.palette.length - 1, 4) + 1, i;
+      if (decoding) d.palette = new Array(k);
+      for (i = 0; i < k; i++) {
+        var p = d.palette[i] || 0;
+        var q = c.raw(((p >> 20) & 15) << 8 | ((p >> 12) & 15) << 4 | ((p >> 4) & 15), 12);
+        d.palette[i] = ((q >> 8) & 15) * 0x110000 + ((q >> 4) & 15) * 0x1100 + (q & 15) * 0x11;
+      }
+      var cb = log2ceil(k);
+      d.bg = cb === 0 ? 0 : c.raw(d.bg, cb);
+      var more = new Bin(), kind = new Bin(), col = new Sym(cb), wid = new Sym(3);
+      var nPoly = new Num(), nLines = new Num(), nPts = new Num(), start = new Num(), dx = new Num(), dy = new Num();
+      var px = 0, py = 0;
+      for (var si = 0; ; si++) {
+        var has = c.bit(more, decoding || si < d.shapes.length ? 1 : 0) === 1;
+        if (decoding && !has) break;
+        if (!decoding && si === d.shapes.length) break;
+        if (c.over() || si > 20000) throw new Error('вектор: поток кончился');
+        var s = decoding ? { line: false, color: 0, width: 0, paths: [] } : d.shapes[si];
+        s.line = c.bit(kind, s.line ? 1 : 0) === 1;
+        s.color = cb === 0 ? 0 : col.code(c, s.color);
+        if (s.color >= k) throw new Error('вектор: цвет вне палитры');
+        var lines = 1;
+        if (s.line) {
+          s.width = wid.code(c, s.width);
+          lines = nLines.u(c, decoding ? 0 : s.paths.length - 1) + 1;
+        }
+        for (var li = 0; li < lines; li++) {
+          var pp = decoding ? null : s.paths[li];
+          var n = s.line ? nPts.u(c, decoding ? 0 : pp.length / 2 - 1) + 1 : nPoly.u(c, decoding ? 0 : pp.length / 2 - 3) + 3;
+          if (n > 4096) throw new Error('вектор: слишком много точек');
+          if (decoding) pp = new Array(n * 2);
+          var x = px + start.s(c, decoding ? 0 : pp[0] - px), y = py + start.s(c, decoding ? 0 : pp[1] - py);
+          pp[0] = x; pp[1] = y; px = x; py = y;
+          for (i = 1; i < n; i++) {
+            if (c.over()) throw new Error('вектор: поток кончился');
+            x += dx.s(c, decoding ? 0 : pp[2 * i] - pp[2 * i - 2]);
+            y += dy.s(c, decoding ? 0 : pp[2 * i + 1] - pp[2 * i - 1]);
+            pp[2 * i] = x; pp[2 * i + 1] = y;
+          }
+          if (decoding) s.paths.push(pp);
+        }
+        if (decoding) d.shapes.push(s);
+      }
+    }
+    function newDrawing() { return { grid: 256, w: 1, h: 1, smooth: false, palette: [0xFFFFFF], bg: 0, shapes: [] }; }
+    function encode(e, d) { walk(new EncC(e), d, false); }
+    function decode(dec) { var d = newDrawing(); walk(new DecC(dec), d, true); return d; }
+    function stream(d) { var e = new Enc(); e.bits(TYPE_VECTOR, TYPE_BITS); encode(e, d); e.finish(); return e.out; }
+
+    // ---- растеризатор: те же операции, что в Java, — те же пиксели
+    function catmull(p) {
+      var n = p.length / 2, st = 6, o = new Array(n * st * 2), w = 0;
+      for (var i = 0; i < n; i++) {
+        var a = (i + n - 1) % n, b = i, c = (i + 1) % n, e = (i + 2) % n;
+        for (var j = 0; j < st; j++) {
+          var t = j / st, t2 = t * t, t3 = t2 * t;
+          for (var q = 0; q < 2; q++) {
+            var p0 = p[2 * a + q], p1 = p[2 * b + q], p2 = p[2 * c + q], p3 = p[2 * e + q];
+            o[w++] = 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t3);
+          }
+        }
+      }
+      return o;
+    }
+    function fillPoly(buf, W, H, pts, rgb) {
+      var n = pts.length / 2, i, j;
+      if (n < 3) return;
+      var ymin = pts[1], ymax = pts[1];
+      for (i = 1; i < n; i++) { ymin = Math.min(ymin, pts[2 * i + 1]); ymax = Math.max(ymax, pts[2 * i + 1]); }
+      var y0 = Math.max(0, Math.floor(ymin)), y1 = Math.min(H - 1, Math.ceil(ymax));
+      var xs = new Float64Array(n), col = (0xFF000000 | rgb);
+      for (var y = y0; y <= y1; y++) {
+        var py = y + 0.5, m = 0;
+        for (i = 0, j = n - 1; i < n; j = i++) {
+          var ay = pts[2 * j + 1], by = pts[2 * i + 1];
+          if ((ay <= py && by > py) || (by <= py && ay > py)) {
+            var ax = pts[2 * j], bx = pts[2 * i];
+            xs[m++] = ax + (py - ay) * (bx - ax) / (by - ay);
+          }
+        }
+        for (i = 1; i < m; i++) { var v = xs[i]; j = i - 1; while (j >= 0 && xs[j] > v) { xs[j + 1] = xs[j]; j--; } xs[j + 1] = v; }
+        for (i = 0; i + 1 < m; i += 2) {
+          var xa = Math.max(0, Math.ceil(xs[i] - 0.5)), xb = Math.min(W - 1, Math.floor(xs[i + 1] - 0.5));
+          for (var x = xa; x <= xb; x++) buf[y * W + x] = col;
+        }
+      }
+    }
+    function disc(buf, W, H, cx, cy, r, rgb) {
+      var col = (0xFF000000 | rgb);
+      var y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r));
+      for (var y = y0; y <= y1; y++) {
+        var dy = y + 0.5 - cy, q = r * r - dy * dy;
+        if (q < 0) continue;
+        var hw = Math.sqrt(q);
+        var xa = Math.max(0, Math.ceil(cx - hw - 0.5)), xb = Math.min(W - 1, Math.floor(cx + hw - 0.5));
+        for (var x = xa; x <= xb; x++) buf[y * W + x] = col;
+      }
+    }
+    function segment(buf, W, H, ax, ay, bx, by, r, rgb) {
+      var vx = bx - ax, vy = by - ay, len = Math.sqrt(vx * vx + vy * vy);
+      if (len === 0) return;
+      var nx = -vy / len * r, ny = vx / len * r;
+      fillPoly(buf, W, H, [ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny], rgb);
+    }
+    function render(d, maxSide) {
+      var s = maxSide / Math.max(d.w, d.h);
+      var ow = Math.max(1, Math.floor(d.w * s + 0.5)), oh = Math.max(1, Math.floor(d.h * s + 0.5));
+      var W = ow * SS, H = oh * SS, buf = new Int32Array(W * H).fill(0xFF000000 | d.palette[d.bg]);
+      var k = s * SS, side = Math.max(d.w, d.h), i;
+      d.shapes.forEach(function (sh) {
+        var rgb = d.palette[sh.color];
+        if (!sh.line) {
+          var p = sh.paths[0], pts = d.smooth && p.length >= 8 ? catmull(p) : p.slice();
+          for (i = 0; i < pts.length; i++) pts[i] *= k;
+          fillPoly(buf, W, H, pts, rgb);
+        } else {
+          var r = Math.max(WIDTHS[sh.width] * side * k / 2, SS * 0.5);
+          sh.paths.forEach(function (p) {
+            var n = p.length / 2;
+            for (i = 0; i < n; i++) disc(buf, W, H, p[2 * i] * k, p[2 * i + 1] * k, r, rgb);
+            for (i = 0; i + 1 < n; i++) segment(buf, W, H, p[2 * i] * k, p[2 * i + 1] * k, p[2 * i + 2] * k, p[2 * i + 3] * k, r, rgb);
+          });
+        }
+      });
+      var argb = new Int32Array(ow * oh), nn = SS * SS, hf = nn >> 1;
+      for (var y = 0; y < oh; y++) for (var x = 0; x < ow; x++) {
+        var R = 0, G = 0, B = 0;
+        for (var j = 0; j < SS; j++) for (i = 0; i < SS; i++) {
+          var v = buf[(y * SS + j) * W + x * SS + i];
+          R += (v >> 16) & 255; G += (v >> 8) & 255; B += v & 255;
+        }
+        argb[y * ow + x] = (0xFF000000 | (Math.floor((R + hf) / nn) << 16) | (Math.floor((G + hf) / nn) << 8) | Math.floor((B + hf) / nn));
+      }
+      return { w: ow, h: oh, q: d.shapes.length, color: true, vector: true, argb: argb };
+    }
+    /** Дуглас-Пекер для открытой ломаной (для рисовалки). */
+    function simplify(p, eps) {
+      var n = p.length / 2;
+      if (n <= 2) return p.slice();
+      var keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1;
+      (function dp(a, b) {
+        if (b <= a + 1) return;
+        var ax = p[2 * a], ay = p[2 * a + 1], vx = p[2 * b] - ax, vy = p[2 * b + 1] - ay, len = Math.sqrt(vx * vx + vy * vy), idx = -1, best = eps;
+        for (var i = a + 1; i < b; i++) {
+          var dd = len === 0 ? Math.sqrt((p[2 * i] - ax) * (p[2 * i] - ax) + (p[2 * i + 1] - ay) * (p[2 * i + 1] - ay))
+            : Math.abs(vx * (p[2 * i + 1] - ay) - vy * (p[2 * i] - ax)) / len;
+          if (dd > best) { best = dd; idx = i; }
+        }
+        if (idx < 0) return;
+        keep[idx] = 1; dp(a, idx); dp(idx, b);
+      })(0, n - 1);
+      var o = [];
+      for (var i = 0; i < n; i++) if (keep[i]) o.push(p[2 * i], p[2 * i + 1]);
+      return o;
+    }
+
+    // ---- трассировка: картинка → вектор (повторяет ZxVector.fit; совпадать бит в бит не обязана — важен декодер)
+    var WORK = 256;
+    function downscale(src, sw, sh, w, h) {
+      var out = new Int32Array(w * h);
+      for (var y = 0; y < h; y++) {
+        var sy0 = Math.floor(y * sh / h), sy1 = Math.max(sy0 + 1, Math.floor((y + 1) * sh / h));
+        for (var x = 0; x < w; x++) {
+          var sx0 = Math.floor(x * sw / w), sx1 = Math.max(sx0 + 1, Math.floor((x + 1) * sw / w)), r = 0, g = 0, b = 0, n = 0;
+          for (var yy = sy0; yy < sy1; yy++) for (var xx = sx0; xx < sx1; xx++) {
+            var v = src[yy * sw + xx]; r += (v >> 16) & 255; g += (v >> 8) & 255; b += v & 255; n++;
+          }
+          out[y * w + x] = (Math.floor(r / n) << 16) | (Math.floor(g / n) << 8) | Math.floor(b / n);
+        }
+      }
+      return out;
+    }
+    function bilateral(img, w, h) {
+      var out = new Int32Array(w * h), ws = [], sc = 2 * 30 * 30, i, j;
+      for (j = -2; j <= 2; j++) for (i = -2; i <= 2; i++) ws.push(Math.exp(-(i * i + j * j) / 8));
+      for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+        var c = img[y * w + x], cr = (c >> 16) & 255, cg = (c >> 8) & 255, cb = c & 255, sr = 0, sg = 0, sbb = 0, sw = 0;
+        for (j = -2; j <= 2; j++) {
+          var yy = Math.min(h - 1, Math.max(0, y + j));
+          for (i = -2; i <= 2; i++) {
+            var xx = Math.min(w - 1, Math.max(0, x + i)), v = img[yy * w + xx];
+            var r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+            var dc = (r - cr) * (r - cr) + (g - cg) * (g - cg) + (b - cb) * (b - cb);
+            var wt = ws[(j + 2) * 5 + i + 2] * Math.exp(-dc / sc);
+            sr += wt * r; sg += wt * g; sbb += wt * b; sw += wt;
+          }
+        }
+        out[y * w + x] = (Math.floor(sr / sw + 0.5) << 16) | (Math.floor(sg / sw + 0.5) << 8) | Math.floor(sbb / sw + 0.5);
+      }
+      return out;
+    }
+    function lab(v) {
+      var c = [];
+      for (var i = 0; i < 3; i++) { var u = ((v >> (16 - 8 * i)) & 255) / 255; c.push(u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4)); }
+      var X = (0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047, Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], Z = (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883;
+      var f = function (t) { return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116; };
+      var fx = f(X), fy = f(Y), fz = f(Z);
+      return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    }
+    function rng(seed) { var x = seed >>> 0 || 1; return function () { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
+    function d2(a, b) { var x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
+    function q4(v) { return Math.max(0, Math.min(15, Math.floor(v / 17 + 0.5))); }
+    function quantize(img, smooth, w, h, k, pal) {
+      var n = w * h, px = new Array(n), i, j, q;
+      for (i = 0; i < n; i++) px[i] = lab(smooth[i]);
+      var rnd = rng(1982 + k), cen = [px[Math.floor(rnd() * n)]], dist = new Float64Array(n);
+      for (var c = 1; c < k; c++) {
+        var tot = 0;
+        for (i = 0; i < n; i++) { var best = Infinity; for (j = 0; j < c; j++) best = Math.min(best, d2(px[i], cen[j])); dist[i] = best; tot += best; }
+        var r = rnd() * tot, pick = n - 1;
+        for (i = 0; i < n; i++) { r -= dist[i]; if (r <= 0) { pick = i; break; } }
+        cen.push(px[pick]);
+      }
+      var lbl = new Int32Array(n);
+      for (var it = 0; it < 20; it++) {
+        var moved = false, sum = [], cnt = new Int32Array(k);
+        for (j = 0; j < k; j++) sum.push([0, 0, 0]);
+        for (i = 0; i < n; i++) {
+          var bj = 0, bd = Infinity;
+          for (j = 0; j < k; j++) { var dd = d2(px[i], cen[j]); if (dd < bd) { bd = dd; bj = j; } }
+          if (lbl[i] !== bj || it === 0) moved = true;
+          lbl[i] = bj; cnt[bj]++;
+          for (q = 0; q < 3; q++) sum[bj][q] += px[i][q];
+        }
+        for (j = 0; j < k; j++) if (cnt[j] > 0) cen[j] = [sum[j][0] / cnt[j], sum[j][1] / cnt[j], sum[j][2] / cnt[j]];
+        if (!moved) break;
+      }
+      var acc = [];
+      for (j = 0; j < k; j++) acc.push([0, 0, 0, 0]);
+      for (i = 0; i < n; i++) { var v = img[i], a = acc[lbl[i]]; a[0] += (v >> 16) & 255; a[1] += (v >> 8) & 255; a[2] += v & 255; a[3]++; }
+      for (j = 0; j < k; j++) { var cc = Math.max(1, acc[j][3]); pal[j] = q4(acc[j][0] / cc) * 0x110000 + q4(acc[j][1] / cc) * 0x1100 + q4(acc[j][2] / cc) * 0x11; }
+      var out = new Int32Array(n), votes = new Int32Array(k);
+      for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+        votes.fill(0);
+        for (j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) { var yy = y + j, xx = x + i; if (yy >= 0 && yy < h && xx >= 0 && xx < w) votes[lbl[yy * w + xx]]++; }
+        var own = lbl[y * w + x], bst = own;
+        for (j = 0; j < k; j++) if (votes[j] > votes[bst]) bst = j;
+        out[y * w + x] = votes[bst] >= 5 ? bst : own;
+      }
+      return out;
+    }
+    var MX = [1, 1, 0, -1, -1, -1, 0, 1], MY = [0, 1, 1, 1, 0, -1, -1, -1];
+    function moore(m, w, h, ox, oy) {
+      var start = -1, i;
+      for (i = 0; i < m.length && start < 0; i++) if (m[i]) start = i;
+      var sx = start % w, sy = Math.floor(start / w), pts = [sx, sy], x = sx, y = sy, dir = 4, firstDir = -1, limit = 4 * m.length + 8;
+      for (var step = 0; step < limit; step++) {
+        var found = -1;
+        for (var t = 0; t < 8; t++) {
+          var dd = (dir + 1 + t) % 8, nx = x + MX[dd], ny = y + MY[dd];
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && m[ny * w + nx]) { found = dd; break; }
+        }
+        if (found < 0) break;
+        if (x === sx && y === sy) { if (firstDir < 0) firstDir = found; else if (found === firstDir) break; }
+        x += MX[found]; y += MY[found]; dir = (found + 4) % 8;
+        pts.push(x, y);
+      }
+      if (pts.length > 2 && pts[pts.length - 2] === sx && pts[pts.length - 1] === sy) pts.length -= 2;
+      for (i = 0; i < pts.length; i += 2) { pts[i] += ox; pts[i + 1] += oy; }
+      return pts;
+    }
+    function regions(lbl, w, h) {
+      var comp = new Int32Array(w * h).fill(-1), out = [], stack = new Int32Array(w * h);
+      for (var s = 0; s < w * h; s++) {
+        if (comp[s] >= 0) continue;
+        var id = out.length, color = lbl[s], sp = 0, area = 0, x0 = w, y0 = h, x1 = -1, y1 = -1;
+        stack[sp++] = s; comp[s] = id;
+        while (sp > 0) {
+          var p = stack[--sp], x = p % w, y = Math.floor(p / w);
+          area++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+          if (x > 0 && comp[p - 1] < 0 && lbl[p - 1] === color) { comp[p - 1] = id; stack[sp++] = p - 1; }
+          if (x < w - 1 && comp[p + 1] < 0 && lbl[p + 1] === color) { comp[p + 1] = id; stack[sp++] = p + 1; }
+          if (y > 0 && comp[p - w] < 0 && lbl[p - w] === color) { comp[p - w] = id; stack[sp++] = p - w; }
+          if (y < h - 1 && comp[p + w] < 0 && lbl[p + w] === color) { comp[p + w] = id; stack[sp++] = p + w; }
+        }
+        out.push({ color: color, area: area, x0: x0, y0: y0, bw: x1 - x0 + 1, bh: y1 - y0 + 1, mask: new Uint8Array((x1 - x0 + 1) * (y1 - y0 + 1)) });
+      }
+      for (var q = 0; q < w * h; q++) { var r = out[comp[q]]; r.mask[(Math.floor(q / w) - r.y0) * r.bw + (q % w - r.x0)] = 1; }
+      out.forEach(function (r) {
+        r.contour = moore(r.mask, r.bw, r.bh, r.x0, r.y0);
+        var per = 0, sh = 0, n = r.contour.length / 2;
+        for (var i = 0; i < n; i++) {
+          var j = (i + 1) % n, ax = r.contour[2 * i], ay = r.contour[2 * i + 1], bx = r.contour[2 * j], by = r.contour[2 * j + 1];
+          per += Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay)); sh += ax * by - bx * ay;
+        }
+        r.thick = 2 * r.area / Math.max(1, per);
+        r.enclosed = Math.max(Math.abs(sh) / 2, r.area);
+      });
+      return out;
+    }
+    function simplifyAny(p, eps, closed) {
+      var n = p.length / 2;
+      if (n <= 2) return p.slice();
+      if (!closed) return simplify(p, eps);
+      var far = 0, best = -1, i;
+      for (i = 1; i < n; i++) { var dx = p[2 * i] - p[0], dy = p[2 * i + 1] - p[1], dd = dx * dx + dy * dy; if (dd > best) { best = dd; far = i; } }
+      var a = simplify(p.slice(0, 2 * far + 2), eps), b = simplify(p.slice(2 * far).concat([p[0], p[1]]), eps);
+      return a.concat(b.slice(2, b.length - 2));
+    }
+    var OFF = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+    function thin(m0, w, h) {
+      var m = m0.slice(), changed = true, nb = new Uint8Array(8), del = [];
+      while (changed) {
+        changed = false;
+        for (var pass = 0; pass < 2; pass++) {
+          del.length = 0;
+          for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+            if (!m[y * w + x]) continue;
+            var b = 0, i;
+            for (i = 0; i < 8; i++) { var xx = x + OFF[i][0], yy = y + OFF[i][1]; nb[i] = xx >= 0 && yy >= 0 && xx < w && yy < h && m[yy * w + xx] ? 1 : 0; b += nb[i]; }
+            if (b < 2 || b > 6) continue;
+            var a = 0;
+            for (i = 0; i < 8; i++) if (!nb[i] && nb[(i + 1) % 8]) a++;
+            if (a !== 1) continue;
+            var p2 = nb[0], p4 = nb[2], p6 = nb[4], p8 = nb[6];
+            if (pass === 0 ? (p2 && p4 && p6) || (p4 && p6 && p8) : (p2 && p4 && p8) || (p2 && p6 && p8)) continue;
+            del.push(y * w + x);
+          }
+          for (var q = 0; q < del.length; q++) m[del[q]] = 0;
+          if (del.length) changed = true;
+        }
+      }
+      return m;
+    }
+    function neighbors(m, w, h, p) {
+      var x = p % w, y = Math.floor(p / w), c = 0;
+      for (var j = -1; j <= 1; j++) for (var i = -1; i <= 1; i++) {
+        if (!i && !j) continue;
+        var xx = x + i, yy = y + j; if (xx >= 0 && yy >= 0 && xx < w && yy < h && m[yy * w + xx]) c++;
+      }
+      return c;
+    }
+    function traceSkeleton(sk, w, h, ox, oy) {
+      var left = sk.slice(), paths = [];
+      for (;;) {
+        var start = -1, i;
+        for (i = 0; i < left.length && start < 0; i++) if (left[i] && neighbors(left, w, h, i) === 1) start = i;
+        if (start < 0) for (i = 0; i < left.length && start < 0; i++) if (left[i]) start = i;
+        if (start < 0) break;
+        var path = [start], cur = start; left[cur] = 0;
+        for (;;) {
+          var x = cur % w, y = Math.floor(cur / w), nxt = -1, bc = 9;
+          for (var jj = -1; jj <= 1; jj++) for (var ii = -1; ii <= 1; ii++) {
+            if (!ii && !jj) continue;
+            var xx = x + ii, yy = y + jj;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h || !left[yy * w + xx]) continue;
+            var cost = Math.abs(ii) + Math.abs(jj);
+            if (cost < bc) { bc = cost; nxt = yy * w + xx; }
+          }
+          if (nxt < 0) break;
+          cur = nxt; left[cur] = 0; path.push(cur);
+        }
+        if (path.length >= 3) { var o = []; path.forEach(function (q) { o.push(q % w + ox + 0.5, Math.floor(q / w) + oy + 0.5); }); paths.push(o); }
+      }
+      return paths;
+    }
+    function trace(img, sm, w, h, k) {
+      var pal = new Array(k), lbl = quantize(img, sm, w, h, k, pal), regs = regions(lbl, w, h);
+      regs.sort(function (a, b) { return b.enclosed - a.enclosed; });
+      return { palette: pal, regions: regs };
+    }
+    function protos(t, eps, w, h) {
+      var out = [], px256 = 256 / Math.max(w, h);
+      for (var i = 1; i < t.regions.length; i++) {
+        var r = t.regions[i];
+        if (r.thick < 1.1) continue;
+        var p = { line: false, color: r.color, width: 0, area: r.area, paths: [] };
+        if (r.thick <= 4.5 && r.area >= 3) {
+          p.line = true;
+          var tw = r.thick * px256 / 256, bd = 9;
+          for (var q = 0; q < WIDTHS.length; q++) if (Math.abs(WIDTHS[q] - tw) < bd) { bd = Math.abs(WIDTHS[q] - tw); p.width = q; }
+          traceSkeleton(thin(r.mask, r.bw, r.bh), r.bw, r.bh, r.x0, r.y0).forEach(function (sk) { p.paths.push(simplify(sk, eps)); });
+          if (!p.paths.length) p.line = false;
+        }
+        if (!p.line) p.paths.push(simplifyAny(r.contour.map(function (v) { return v + 0.5; }), eps, true));
+        out.push(p);
+      }
+      return out;
+    }
+    function assemble(t, ps, w, h, grid, smooth, minArea) {
+      var d = newDrawing(), sc = (grid - 1) / Math.max(w, h);
+      d.grid = grid;
+      d.w = Math.max(1, Math.min(grid, Math.floor(w * sc + 0.5)));
+      d.h = Math.max(1, Math.min(grid, Math.floor(h * sc + 0.5)));
+      sc = Math.min(d.w / w, d.h / h);
+      d.smooth = smooth; d.palette = t.palette.slice(); d.bg = t.regions[0].color;
+      ps.forEach(function (p) {
+        if (p.area < minArea) return;
+        var s = { line: p.line, color: p.color, width: p.width, paths: [] };
+        p.paths.forEach(function (path) {
+          var q = [];
+          for (var i = 0; i < path.length; i += 2) {
+            var x = Math.floor(path[i] * sc + 0.5), y = Math.floor(path[i + 1] * sc + 0.5);
+            if (q.length && q[q.length - 2] === x && q[q.length - 1] === y) continue;
+            q.push(x, y);
+          }
+          if (s.line ? q.length >= 2 : q.length >= 6) s.paths.push(q);
+        });
+        if (s.paths.length) d.shapes.push(s);
+      });
+      return d;
+    }
+    function error(img, w, h, d) {
+      var p = render(d, Math.max(w, h)), a = p.w === w && p.h === h ? p.argb : downscale(p.argb, p.w, p.h, w, h), e = 0;
+      for (var i = 0; i < w * h; i++) for (var s = 0; s <= 16; s += 8) { var du = ((img[i] >> s) & 255) - ((a[i] >> s) & 255); e += du * du; }
+      return e;
+    }
+    function fit(src, sw, sh, parts, progress) {
+      var budget = parts * PAYLOAD_BITS, k = WORK / Math.max(sw, sh);
+      var w = Math.max(8, Math.round(sw * Math.min(1, k))), h = Math.max(8, Math.round(sh * Math.min(1, k)));
+      var img = downscale(src, sw, sh, w, h), sm = bilateral(img, w, h);
+      var ew = Math.max(8, w >> 1), eh = Math.max(8, h >> 1), small = downscale(img, w, h, ew, eh);
+      var big = parts >= 2;
+      var ks = big ? [2, 3, 4, 6, 8, 12, 16] : [2, 3, 4, 6, 8];
+      var epss = big ? [0.45, 0.7, 1.1, 1.6, 2.4, 3.5, 5.0, 8.0] : [0.7, 1.1, 1.6, 2.4, 3.5, 5.0, 8.0];
+      var areas = big ? [2, 4, 12, 30, 80, 200, 600, 1500] : [4, 12, 30, 80, 200, 600, 1500];
+      var best = null, bestErr = Infinity, total = ks.length * epss.length, done = 0;
+      ks.forEach(function (kk) {
+        var t = trace(img, sm, w, h, kk);
+        epss.forEach(function (eps) {
+          var ps = protos(t, eps, w, h);
+          [64, 128, 256].forEach(function (grid) {
+            for (var smooth = 0; smooth < 2; smooth++) for (var ai = 0; ai < areas.length; ai++) {
+              var d = assemble(t, ps, w, h, grid, smooth === 1, areas[ai]);
+              if (stream(d).n > budget) continue;
+              var e = error(small, ew, eh, d);
+              if (e < bestErr) { bestErr = e; best = d; }
+              break;
+            }
+          });
+          if (progress) progress(++done / total);
+        });
+      });
+      if (!best) return null;
+      var st = stream(best), pv = render(best, RENDER_SIDE);
+      return { stream: st.bits().slice(), bits: st.n, preview: pv, w: pv.w, h: pv.h, color: true, q: best.shapes.length, vector: true,
+        psnr: 10 * Math.log(255 * 255 * 3 * ew * eh / Math.max(1, bestErr)) / Math.LN10 };
+    }
+    function luma(v) { return 0.299 * ((v >> 16) & 255) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255); }
+    /** SSIM по яркости блоками 8×8 — подсказка «вектор или сжатое». */
+    function ssim(a, aw, ah, b, bw, bh) {
+      var w = 128, h = Math.max(8, Math.floor(128 * ah / aw)), x = downscale(a, aw, ah, w, h), y = downscale(b, bw, bh, w, h);
+      var c1 = 6.5025, c2 = 58.5225, sum = 0, n = 0;
+      for (var by = 0; by + 8 <= h; by += 4) for (var bx = 0; bx + 8 <= w; bx += 4) {
+        var mx = 0, my = 0, vx = 0, vy = 0, cxy = 0;
+        for (var j = 0; j < 8; j++) for (var i = 0; i < 8; i++) {
+          var p = luma(x[(by + j) * w + bx + i]), q = luma(y[(by + j) * w + bx + i]);
+          mx += p; my += q; vx += p * p; vy += q * q; cxy += p * q;
+        }
+        mx /= 64; my /= 64; vx = vx / 64 - mx * mx; vy = vy / 64 - my * my; cxy = cxy / 64 - mx * my;
+        sum += ((2 * mx * my + c1) * (2 * cxy + c2)) / ((mx * mx + my * my + c1) * (vx + vy + c2)); n++;
+      }
+      return n ? sum / n : 0;
+    }
+    return { WIDTHS: WIDTHS, RENDER_SIDE: RENDER_SIDE, newDrawing: newDrawing, encode: encode, decode: decode, stream: stream, render: render, simplify: simplify, fit: fit, ssim: ssim };
+  })();
+
   var ZX = {
     VERSION: VERSION, PAYLOAD_BITS: PAYLOAD_BITS, MAX_PARTS: MAX_PARTS, TYPE_BITS: TYPE_BITS,
-    TYPE_TEXT: TYPE_TEXT, TYPE_IMAGE: TYPE_IMAGE, TYPE_FORMULA: TYPE_FORMULA, TYPE_VOICE: TYPE_VOICE, TYPE_BEACON: TYPE_BEACON,
+    TYPE_TEXT: TYPE_TEXT, TYPE_IMAGE: TYPE_IMAGE, TYPE_FORMULA: TYPE_FORMULA, TYPE_VOICE: TYPE_VOICE, TYPE_BEACON: TYPE_BEACON, TYPE_VECTOR: TYPE_VECTOR, Vector: V,
     PLATFORM_ANDROID: PLATFORM_ANDROID, PLATFORM_IPHONE: PLATFORM_IPHONE, PLATFORM_WEB: PLATFORM_WEB, VOICE: VOICE,
     Codec: Codec, parseFrame: parseFrame, findFrames: findFrames, looksLikeFrame: looksLikeFrame, joinPayloads: joinPayloads, pack: pack,
     partsFor: partsFor, plainSmsCount: plainSmsCount, fitImage: fitImage, upscale: upscale, zxify: zxify, normalize: normalize, trimSilence: trimSilence

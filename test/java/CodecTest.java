@@ -1,5 +1,6 @@
 import ru.pokrova.zxsms.ZxCodec;
 import ru.pokrova.zxsms.ZxImage;
+import ru.pokrova.zxsms.ZxVector;
 import ru.pokrova.zxsms.ZxVoice;
 
 import java.io.IOException;
@@ -131,6 +132,34 @@ public final class CodecTest {
             }
         }
 
+        section("Вектор (тип 5)");
+        for (int parts = 1; parts <= 2; parts++) {
+            ZxImage.Fit vf = ZxVector.fit(testImage(), 160, 120, parts, null);
+            ZxCodec.Encoded ve = c.pack(vf.stream);
+            ZxCodec.Content vc = c.decodeFrames(ve.frames);
+            check(ve.frames.size() <= parts && vc.type == ZxCodec.TYPE_VECTOR && Arrays.equals(vc.picture.argb, vf.preview.argb),
+                    "картинка → вектор в " + parts + " SMS: " + vf.q + " фигур, " + vf.bits + " бит, получатель видит то же, что превью");
+        }
+        ZxVector.Drawing hand = handDrawing();
+        ZxCodec.Content hc = c.decodeFrames(c.pack(ZxVector.stream(hand)).frames);
+        check(sameDrawing(hand, hc.drawing), "рисунок пальцем: линии, точка, заливка, сглаживание — фигуры совпали");
+        // обрезанный и мусорный поток: декодер должен быстро закончить (ошибкой или чем угодно), а не зависнуть
+        boolean[] cut = Arrays.copyOf(ZxVector.stream(hand).b, 40);
+        boolean[] junk = new boolean[400];
+        Random jr = new Random(5);
+        for (int i = 3; i < junk.length; i++) junk[i] = jr.nextBoolean();
+        junk[0] = true; // тип 5 = 101
+        junk[2] = true;
+        long t0 = System.nanoTime();
+        for (boolean[] bad : new boolean[][]{cut, junk}) {
+            try {
+                c.decodeStream(bad, bad.length);
+            } catch (RuntimeException ignored) {
+                // так и надо
+            }
+        }
+        check((System.nanoTime() - t0) / 1_000_000 < 3000, "обрезанный и мусорный поток — декодер не зависает");
+
         section("Голос (контейнер Codec2, без самого кодека)");
         for (int mode = 0; mode <= 1; mode++) {
             ZxVoice.Voice v = testVoice(mode, 60);
@@ -151,6 +180,10 @@ public final class CodecTest {
         lines.add(row("beacon", "0:GeX", c.encodeBeacon("GeX", ZxCodec.PLATFORM_ANDROID).frames));
         ZxCodec.Encoded pe = c.pack(ZxCodec.fitImage(testImage(), 160, 120, 2, true).stream);
         lines.add(row("image", fingerprint(c.decodeFrames(pe.frames)), pe.frames));
+        ZxCodec.Encoded vec = c.pack(ZxVector.fit(testImage(), 160, 120, 2, null).stream);
+        lines.add(row("vector", fingerprint(c.decodeFrames(vec.frames)), vec.frames));
+        ZxCodec.Encoded vh = c.pack(ZxVector.stream(handDrawing()));
+        lines.add(row("vector", fingerprint(c.decodeFrames(vh.frames)), vh.frames));
         ZxCodec.Encoded ve = c.pack(c.voiceStream(testVoice(1, 40)));
         lines.add(row("voice", fingerprint(c.decodeFrames(ve.frames)), ve.frames));
         Files.createDirectories(out.toAbsolutePath().getParent());
@@ -173,6 +206,7 @@ public final class CodecTest {
                     got = ct.platform + ":" + ct.text;
                     break;
                 case "image":
+                case "vector":
                 case "voice":
                     got = fingerprint(ct);
                     break;
@@ -183,6 +217,45 @@ public final class CodecTest {
         }
     }
 
+    /** Рисунок «пальцем»: две линии разной толщины, точка и сглаженная заливка. */
+    static ZxVector.Drawing handDrawing() {
+        ZxVector.Drawing d = new ZxVector.Drawing();
+        d.grid = 256;
+        d.w = 192;
+        d.h = 256;
+        d.smooth = true;
+        d.palette = new int[]{0xFFFFFF, 0x000000, 0xDD0000};
+        ZxVector.Shape fill = new ZxVector.Shape();
+        fill.color = 2;
+        fill.paths.add(new int[]{40, 40, 150, 50, 120, 160, 30, 120});
+        ZxVector.Shape lines = new ZxVector.Shape();
+        lines.line = true;
+        lines.color = 1;
+        lines.width = 3;
+        lines.paths.add(new int[]{10, 200, 60, 180, 120, 230, 180, 190});
+        lines.paths.add(new int[]{96, 128}); // точка
+        ZxVector.Shape thin = new ZxVector.Shape();
+        thin.line = true;
+        thin.color = 1;
+        thin.width = 0;
+        thin.paths.add(new int[]{0, 0, 191, 255});
+        d.shapes.add(fill);
+        d.shapes.add(lines);
+        d.shapes.add(thin);
+        return d;
+    }
+
+    static boolean sameDrawing(ZxVector.Drawing a, ZxVector.Drawing b) {
+        if (a.w != b.w || a.h != b.h || a.smooth != b.smooth || a.bg != b.bg || !Arrays.equals(a.palette, b.palette) || a.shapes.size() != b.shapes.size())
+            return false;
+        for (int i = 0; i < a.shapes.size(); i++) {
+            ZxVector.Shape x = a.shapes.get(i), y = b.shapes.get(i);
+            if (x.line != y.line || x.color != y.color || (x.line && x.width != y.width) || x.paths.size() != y.paths.size()) return false;
+            for (int j = 0; j < x.paths.size(); j++) if (!Arrays.equals(x.paths.get(j), y.paths.get(j))) return false;
+        }
+        return true;
+    }
+
     private static String row(String type, String expected, List<String> frames) {
         return type + "\t" + Base64.getEncoder().encodeToString(expected.getBytes(StandardCharsets.UTF_8)) + "\t" + String.join("|", frames);
     }
@@ -190,9 +263,9 @@ public final class CodecTest {
     /** Отпечаток картинки или голоса: размеры и FNV-1a по пикселям / байтам кадров. */
     static String fingerprint(ZxCodec.Content ct) {
         long h = 0xcbf29ce484222325L;
-        if (ct.type == ZxCodec.TYPE_IMAGE) {
+        if (ct.type == ZxCodec.TYPE_IMAGE || ct.type == ZxCodec.TYPE_VECTOR) {
             for (int px : ct.picture.argb) h = (h ^ (px & 0xFFFFFFFFL)) * 0x100000001b3L;
-            return "image:" + ct.picture.w + "x" + ct.picture.h + ":" + Long.toHexString(h);
+            return (ct.type == ZxCodec.TYPE_VECTOR ? "vector:" : "image:") + ct.picture.w + "x" + ct.picture.h + ":" + Long.toHexString(h);
         }
         for (byte[] fr : ct.voice.frames) for (byte x : fr) h = (h ^ (x & 0xFF)) * 0x100000001b3L;
         return "voice:" + ct.voice.mode + ":" + ct.voice.frames.length + ":" + Long.toHexString(h);

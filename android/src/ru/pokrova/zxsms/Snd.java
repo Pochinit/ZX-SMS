@@ -30,19 +30,11 @@ public final class Snd {
 
     public static final int CLICK = 0, KEY = 1, SEND = 2, RECV = 3, ERROR = 4;
     private static final String[] EVENTS = {"click", "key", "send", "recv", "error"};
-    private static final String[] THEME_PREFIX = {"zx", "lcd", "term", "modern"};
-    private static final String[] THEME_NOTIFY = {"n_zx_beeper", "n_lcd_trill", "n_term_modem", "n_mod_drop"};
+    /** Звуки темы: префикс файлов в assets/snd, по порядку тем Zx.THEME_*. */
+    public static final String[] THEME_SND = {"zx", "lcd", "pip", "mod", "tg"};
 
-    /** Встроенные звуки оповещения: имя файла в assets/snd и подпись в меню. */
-    public static final String[] NOTIFY_FILES = {
-            "n_zx_beeper", "n_zx_tape", "n_lcd_trill", "n_lcd_double",
-            "n_term_modem", "n_term_bell", "n_mod_drop", "n_mod_chime"};
-    public static final String[] NOTIFY_NAMES = {
-            "ZX: БИПЕР", "ZX: ЗАГРУЗКА С ЛЕНТЫ", "ЖК: ПИЛИКАЛКА", "ЖК: ДВОЙНОЙ ПИСК",
-            "ТЕРМИНАЛ: МОДЕМ", "ТЕРМИНАЛ: ЗВОНОК BEL", "СОВРЕМЕННАЯ: КАПЛЯ", "СОВРЕМЕННАЯ: КОЛОКОЛЬЧИК"};
-
-    /** Значения настройки notifySnd кроме имён файлов. */
-    public static final String BY_THEME = "theme", SYSTEM = "system", CUSTOM = "custom";
+    /** Значения настроек звука сообщения (notifySnd) и загрузки (bootSnd) кроме имён тем. */
+    public static final String AUTO = "auto", SYSTEM = "system", CUSTOM = "custom", OFF = "off";
 
     private static final long MAX_CUSTOM_BYTES = 3L << 20;
     private static final int MAX_PLAY_MS = 10_000;
@@ -69,24 +61,39 @@ public final class Snd {
         return Zx.prefs(c).getBoolean("notifySndOn", true);
     }
 
+    /** Звук нового сообщения: auto (по теме), zx/lcd/pip/mod/tg, system, custom. Старые значения 3.5 переводятся. */
     public static String notifyChoice(Context c) {
-        return Zx.prefs(c).getString("notifySnd", BY_THEME);
+        String v = Zx.prefs(c).getString("notifySnd", AUTO);
+        if (v.equals("theme")) return AUTO;
+        if (v.startsWith("n_")) { // 3.5: n_zx_beeper, n_term_bell, n_mod_drop...
+            if (v.startsWith("n_zx")) return "zx";
+            if (v.startsWith("n_lcd")) return "lcd";
+            if (v.startsWith("n_term")) return "pip";
+            return "mod";
+        }
+        return v;
     }
 
-    /** Подпись выбранного звука оповещения для меню. */
-    public static String notifyLabel(Context c) {
-        String s = notifyChoice(c);
-        if (CUSTOM.equals(s)) return "СВОЙ ФАЙЛ";
-        if (SYSTEM.equals(s)) return "СИСТЕМНЫЙ";
-        for (int i = 0; i < NOTIFY_FILES.length; i++) if (NOTIFY_FILES[i].equals(s)) return NOTIFY_NAMES[i];
-        return "ПО ТЕМЕ";
+    /** Звук загрузки приложения: auto, имя темы или off. */
+    public static String bootChoice(Context c) {
+        return Zx.prefs(c).getString("bootSnd", AUTO);
     }
 
-    /** Какой встроенный звук у текущей темы. */
-    public static String themeDefaultName(Context c) {
-        String f = THEME_NOTIFY[Zx.theme(c)];
-        for (int i = 0; i < NOTIFY_FILES.length; i++) if (NOTIFY_FILES[i].equals(f)) return NOTIFY_NAMES[i];
-        return f;
+    /** Подпись значения для меню: АВТО, имя темы, СИСТЕМНЫЙ, СВОЙ ФАЙЛ, ВЫКЛ. */
+    public static String label(String v) {
+        if (AUTO.equals(v)) return "АВТО";
+        if (CUSTOM.equals(v)) return "СВОЙ ФАЙЛ";
+        if (SYSTEM.equals(v)) return "СИСТЕМНЫЙ";
+        if (OFF.equals(v)) return "ВЫКЛ";
+        for (int i = 0; i < THEME_SND.length; i++) if (THEME_SND[i].equals(v)) return Zx.THEME_NAMES[i];
+        return "АВТО";
+    }
+
+    /** Файл звука по выбору: auto → тема сейчас. */
+    private static String themeKey(Context c, String v) {
+        if (AUTO.equals(v)) return THEME_SND[Zx.theme(c)];
+        for (String t : THEME_SND) if (t.equals(v)) return v;
+        return THEME_SND[Zx.theme(c)];
     }
 
     public static File customFile(Context c) {
@@ -105,7 +112,7 @@ public final class Snd {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build();
         poolTheme = th;
         for (int i = 0; i < EVENTS.length; i++) {
-            try (AssetFileDescriptor fd = c.getAssets().openFd("snd/" + THEME_PREFIX[th] + "_" + EVENTS[i] + ".wav")) {
+            try (AssetFileDescriptor fd = c.getAssets().openFd("snd/" + THEME_SND[th] + "_" + EVENTS[i] + ".wav")) {
                 ids[i] = pool.load(fd, 1);
             } catch (Exception e) {
                 ids[i] = 0;
@@ -126,12 +133,27 @@ public final class Snd {
 
     /** Звук нового сообщения (из приёмника SMS). */
     public static void notifyMessage(Context c) {
-        if (notifyOn(c) && audible(c, true)) play(c.getApplicationContext(), notifyChoice(c));
+        if (notifyOn(c) && audible(c, true)) play(c.getApplicationContext(), "n_", notifyChoice(c), notifyAttrs());
     }
 
-    /** Прослушать звук в меню — даже в беззвучном режиме: пользователь нажал сам. */
+    /** Прослушать звук сообщения в меню — даже в беззвучном режиме: пользователь нажал сам. */
     public static void preview(Context c, String choice) {
-        play(c.getApplicationContext(), choice);
+        play(c.getApplicationContext(), "n_", choice, notifyAttrs());
+    }
+
+    /** Звук загрузки приложения (заставка). */
+    public static void boot(Context c) {
+        String v = bootChoice(c);
+        if (!OFF.equals(v) && audible(c, false)) play(c.getApplicationContext(), "b_", v, uiAttrs());
+    }
+
+    public static void previewBoot(Context c, String choice) {
+        if (!OFF.equals(choice)) play(c.getApplicationContext(), "b_", choice, uiAttrs());
+    }
+
+    /** Остановить играющий звук (заставку пропустили, вышли из меню). */
+    public static void stopAll() {
+        H.post(Snd::stop);
     }
 
     private static boolean audible(Context c, boolean notification) {
@@ -144,33 +166,38 @@ public final class Snd {
         return f == NotificationManager.INTERRUPTION_FILTER_ALL || f == NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
     }
 
+    private static AudioAttributes uiAttrs() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+    }
+
     private static AudioAttributes notifyAttrs() {
         return new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
     }
 
-    private static void play(final Context c, final String choice) {
+    private static void play(final Context c, final String prefix, final String choice, final AudioAttributes attrs) {
         H.post(() -> {
             stop();
             String s = choice;
-            if (CUSTOM.equals(s) && !customFile(c).isFile()) s = BY_THEME;
+            if (CUSTOM.equals(s) && !customFile(c).isFile()) s = AUTO;
             if (SYSTEM.equals(s)) {
                 ringtone = RingtoneManager.getRingtone(c, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
                 if (ringtone != null) {
-                    ringtone.setAudioAttributes(notifyAttrs());
+                    ringtone.setAudioAttributes(attrs);
                     ringtone.play();
                 }
                 return;
             }
             MediaPlayer mp = new MediaPlayer();
             try {
-                mp.setAudioAttributes(notifyAttrs());
+                mp.setAudioAttributes(attrs);
                 if (CUSTOM.equals(s)) {
                     mp.setDataSource(customFile(c).getAbsolutePath());
                 } else {
-                    String file = BY_THEME.equals(s) ? THEME_NOTIFY[Zx.theme(c)] : s;
-                    try (AssetFileDescriptor fd = c.getAssets().openFd("snd/" + file + ".wav")) {
+                    try (AssetFileDescriptor fd = c.getAssets().openFd("snd/" + prefix + themeKey(c, s) + ".wav")) {
                         mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
                     }
                 }

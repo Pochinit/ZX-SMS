@@ -22,6 +22,8 @@ public final class ZxImage {
     public static final class Picture {
         public int w, h, q;
         public boolean color;
+        /** Нарисовано из вектора (ZxVector): подписи «ВЕКТОР», а не «КАРТИНКА». */
+        public boolean vector;
         public int[] argb;
     }
 

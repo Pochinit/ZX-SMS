@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
         if (saved == null) {
             final Loader ld = new Loader(this);
             frame.addView(ld, new FrameLayout.LayoutParams(-1, -1));
+            Snd.boot(this); // звук загрузки (МЕНЮ → ЗВУК → ЗВУК ЗАГРУЗКИ)
         }
         setContentView(frame);
 
@@ -324,7 +325,7 @@ public class MainActivity extends Activity {
         final EditText e = new EditText(this);
         e.setText(ch.name == null ? "" : ch.name);
         e.setSingleLine(true);
-        new ZxDialog(this).setTitle("Имя для " + ch.phone).setView(e)
+        new ZxDialog(this).setTitle("Имя для " + ch.sub()).setView(e)
                 .setPositiveButton("OK", (d, w) -> {
                     Db.get(this).rename(ch.k, e.getText().toString().trim());
                     refresh();
@@ -332,141 +333,120 @@ public class MainActivity extends Activity {
     }
 
     // ---------------- МЕНЮ ----------------
+    // Дерево: корень → ТЕМА / ЗВУК / НАСТРОЙКИ / ПОМОЩЬ. Переключатели сразу показывают новое состояние
+    // (подменю открывается заново), НАЗАД возвращает на уровень выше.
+
+    private static final String SUB = "\u00A0\u00A0>"; // неразрывные: «>» не уезжает на отдельную строку
+
+    private static String onOff(boolean v) {
+        return v ? "ВКЛ" : "ВЫКЛ";
+    }
+
+    /** Список-подменю с кнопкой НАЗАД (back == null — корень, кнопка ЗАКРЫТЬ). */
+    private void submenu(String title, String[] items, android.content.DialogInterface.OnClickListener click, Runnable back) {
+        ZxDialog b = new ZxDialog(this);
+        b.setTitle(title).setItems(items, click);
+        if (back != null) b.setNegativeButton("< НАЗАД", (d, w) -> back.run());
+        else b.setNegativeButton("ЗАКРЫТЬ", null);
+        b.show();
+    }
+
     private void menu() {
-        final boolean px = Zx.pixelMessages(this);
-        final boolean only = Sender.onlySim(this);
         String[] items = {
                 "ОБНОВЛЕНИЕ (ОТКРЫТЬ САЙТ)",
-                "ОФОРМЛЕНИЕ: " + Zx.THEME_NAMES[Zx.theme(this)],
-                "ОСНОВНОЕ SMS-ПРИЛОЖЕНИЕ: " + (SmsStore.isDefault(this) ? "ДА" : "НЕТ"),
-                "АВТОВОСПРОИЗВЕДЕНИЕ ГОЛОСОВЫХ: " + (Zx.prefs(this).getBoolean("autoPlay", false) ? "ВКЛ" : "ВЫКЛ"),
-                "ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: " + (Sender.autoPlain(this) ? "ВКЛ" : "ВЫКЛ"),
-                "ЗВУКИ",
-                "SIM ДЛЯ ОТПРАВКИ",
-                "ТОЛЬКО ЭТА SIM: " + (only ? "ВКЛ" : "ВЫКЛ"),
-                "ЕСЛИ SMS НЕ УХОДЯТ (OPPO, XIAOMI...)",
-                "ЖУРНАЛ ОТПРАВКИ",
-                "МОЁ ИМЯ ДЛЯ ВИЗИТКИ",
-                "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ"),
-                "ТЕСТ СЖАТИЯ",
-                "ЧТО ВИДИТ ПРИЛОЖЕНИЕ (БЕЗОПАСНОСТЬ)",
-                "КАК ЭТО РАБОТАЕТ",
-                "♥ ПОДДЕРЖАТЬ АВТОРА"
-        };
-        new ZxDialog(this).setTitle("ZX-SMS v" + Updater.myVersionName(this)).setItems(items, (d, w) -> {
+                "ТЕМА: " + Zx.THEME_NAMES[Zx.theme(this)] + SUB,
+                "ЗВУК" + SUB,
+                "НАСТРОЙКИ" + SUB,
+                "ПОМОЩЬ" + SUB,
+                "♥ ПОДДЕРЖАТЬ АВТОРА"};
+        submenu("ZX-SMS v" + Updater.myVersionName(this), items, (d, w) -> {
             switch (w) {
-                case 0:
-                    Updater.check(this);
-                    break;
-                case 1:
-                    themeDialog();
-                    break;
-                case 2:
-                    defaultSmsDialog();
-                    break;
-                case 3: {
-                    boolean on = !Zx.prefs(this).getBoolean("autoPlay", false);
-                    Zx.prefs(this).edit().putBoolean("autoPlay", on).apply();
-                    Toast.makeText(this, on ? "Голосовые (до 8 с) будут играть сразу при получении" : "Голосовые — по кнопке ▶ СЛУШАТЬ", Toast.LENGTH_LONG).show();
-                    break;
-                }
-                case 4: {
-                    boolean on = !Sender.autoPlain(this);
-                    Zx.prefs(this).edit().putBoolean("autoPlain", on).apply();
-                    Toast.makeText(this, on
-                            ? "Если обычная SMS выходит не дороже ZX, текст уйдёт обычной — его прочитает любой телефон"
-                            : "Текст всегда уходит через ZX (обычной SMS — долгим нажатием на ПУСК)", Toast.LENGTH_LONG).show();
-                    break;
-                }
-                case 5:
-                    soundsDialog();
-                    break;
-                case 6:
-                    SimDialog.show(this, null);
-                    break;
-                case 7:
-                    onlySimDialog();
-                    break;
-                case 8:
-                    sendHelp();
-                    break;
-                case 9:
-                    sendLog();
-                    break;
-                case 10:
-                    myName();
-                    break;
-                case 11:
-                    if (Zx.modern(this)) {
-                        Toast.makeText(this, "В «современной» теме — всегда обычный шрифт", Toast.LENGTH_LONG).show();
-                        break;
-                    }
-                    Zx.prefs(this).edit().putBoolean("pixelMsgs", !px).apply();
-                    Toast.makeText(this, "0 OK, 0:1", Toast.LENGTH_SHORT).show();
-                    break;
-                case 12:
-                    compressionTest();
-                    break;
-                case 13:
-                    privacy(false);
-                    break;
-                case 14:
-                    about();
-                    break;
-                case 15:
-                    donate();
-                    break;
+                case 0: Updater.check(this); break;
+                case 1: menuTheme(); break;
+                case 2: menuSound(); break;
+                case 3: menuSettings(); break;
+                case 4: menuHelp(); break;
+                case 5: donate(); break;
             }
-        }).show();
+        }, null);
     }
 
-    /** Звуки: интерфейс, щелчок клавиш, звук нового сообщения и его выбор. */
-    private void soundsDialog() {
-        final String[] items = {
-                "ЗВУКИ ИНТЕРФЕЙСА: " + (Snd.uiOn(this) ? "ВКЛ" : "ВЫКЛ"),
-                "ЩЕЛЧОК ПРИ НАБОРЕ: " + (Snd.keysOn(this) ? "ВКЛ" : "ВЫКЛ"),
-                "ЗВУК НОВОГО СООБЩЕНИЯ: " + (Snd.notifyOn(this) ? "ВКЛ" : "ВЫКЛ"),
-                "ВЫБРАТЬ ЗВУК СООБЩЕНИЯ: " + Snd.notifyLabel(this)};
-        new ZxDialog(this).setTitle("ЗВУКИ: " + Zx.THEME_NAMES[Zx.theme(this)]).setItems(items, (d, w) -> {
-            switch (w) {
-                case 0:
-                    Zx.prefs(this).edit().putBoolean("uiSnd", !Snd.uiOn(this)).apply();
+    private static final String[] THEME_HINTS = {
+            "как в 1982-м", "тёмные чернила на оливковом стекле", "зелёный люминофор терминала",
+            "спокойные цвета, обычный шрифт", "ночные цвета мессенджера"};
+
+    /** ТЕМА: выбор сразу пересоздаёт экран. */
+    private void menuTheme() {
+        String[] names = new String[Zx.THEMES];
+        for (int i = 0; i < Zx.THEMES; i++) names[i] = Zx.THEME_NAMES[i] + " — " + THEME_HINTS[i];
+        new ZxDialog(this).setTitle("ТЕМА")
+                .setSingleChoiceItems(names, Zx.theme(this), (d, w) -> {
+                    d.dismiss();
+                    if (w == Zx.theme(this)) return;
+                    Zx.setTheme(this, w);
                     Snd.ui(this, Snd.SEND);
-                    soundsDialog();
+                    recreate();
+                })
+                .setNegativeButton("< НАЗАД", (d, w) -> menu()).show();
+    }
+
+    /** ЗВУК: переключатели и выбор звуков сообщения и загрузки. */
+    private void menuSound() {
+        String[] items = {
+                "АВТОПЛЕЙ ГОЛОСОВЫХ: " + onOff(Zx.prefs(this).getBoolean("autoPlay", false)),
+                "ЗВУКИ ИНТЕРФЕЙСА: " + onOff(Snd.uiOn(this)),
+                "ЩЕЛЧОК ПРИ НАБОРЕ: " + onOff(Snd.keysOn(this)),
+                "ЗВУК НОВОГО СООБЩЕНИЯ: " + onOff(Snd.notifyOn(this)),
+                "ЗВУК СООБЩЕНИЯ ПО ТЕМЕ: " + Snd.label(Snd.notifyChoice(this)) + SUB,
+                "ЗВУК ЗАГРУЗКИ ПРИЛОЖЕНИЯ: " + Snd.label(Snd.bootChoice(this)) + SUB};
+        submenu("ЗВУК", items, (d, w) -> {
+            android.content.SharedPreferences.Editor e = Zx.prefs(this).edit();
+            switch (w) {
+                case 0: {
+                    boolean on = !Zx.prefs(this).getBoolean("autoPlay", false);
+                    e.putBoolean("autoPlay", on).apply();
+                    Toast.makeText(this, on ? "Голосовые (до 8 с) играют сразу при получении" : "Голосовые — по кнопке ▶", Toast.LENGTH_SHORT).show();
                     break;
+                }
                 case 1:
-                    Zx.prefs(this).edit().putBoolean("keySnd", !Snd.keysOn(this)).apply();
+                    e.putBoolean("uiSnd", !Snd.uiOn(this)).apply();
+                    Snd.ui(this, Snd.SEND);
+                    break;
+                case 2:
+                    e.putBoolean("keySnd", !Snd.keysOn(this)).apply();
                     if (Snd.keysOn(this) && !Snd.uiOn(this)) Zx.prefs(this).edit().putBoolean("uiSnd", true).apply();
                     Snd.ui(this, Snd.KEY);
-                    soundsDialog();
-                    break;
-                case 2:
-                    Zx.prefs(this).edit().putBoolean("notifySndOn", !Snd.notifyOn(this)).apply();
-                    if (Snd.notifyOn(this)) Snd.preview(this, Snd.notifyChoice(this));
-                    soundsDialog();
                     break;
                 case 3:
-                    notifySoundDialog();
+                    e.putBoolean("notifySndOn", !Snd.notifyOn(this)).apply();
+                    if (Snd.notifyOn(this)) Snd.preview(this, Snd.notifyChoice(this));
                     break;
+                case 4:
+                    menuMsgSound();
+                    return;
+                case 5:
+                    menuBootSound();
+                    return;
             }
-        }).setNegativeButton("ГОТОВО", null).show();
+            menuSound();
+        }, this::menu);
     }
 
-    /** Выбор звука нового сообщения: по теме, встроенный, системный или свой файл. Выбор сразу проигрывается. */
-    private void notifySoundDialog() {
+    /** Звук сообщения: АВТО (по теме), звук любой темы, системный или свой файл. Выбор сразу звучит. */
+    private void menuMsgSound() {
         final List<String> keys = new ArrayList<>(), names = new ArrayList<>();
-        keys.add(Snd.BY_THEME);
-        names.add("ПО ТЕМЕ (СЕЙЧАС: " + Snd.themeDefaultName(this) + ")");
-        for (int i = 0; i < Snd.NOTIFY_FILES.length; i++) {
-            keys.add(Snd.NOTIFY_FILES[i]);
-            names.add(Snd.NOTIFY_NAMES[i]);
+        keys.add(Snd.AUTO);
+        names.add("АВТО (СЕЙЧАС " + Zx.THEME_NAMES[Zx.theme(this)] + ")");
+        for (int i = 0; i < Zx.THEMES; i++) {
+            keys.add(Snd.THEME_SND[i]);
+            names.add(Zx.THEME_NAMES[i]);
         }
         keys.add(Snd.SYSTEM);
         names.add("СИСТЕМНЫЙ ЗВУК ТЕЛЕФОНА");
         keys.add(Snd.CUSTOM);
         names.add(Snd.customFile(this).isFile() ? "СВОЙ ФАЙЛ (ЗАГРУЖЕН)" : "СВОЙ ФАЙЛ...");
         int sel = Math.max(0, keys.indexOf(Snd.notifyChoice(this)));
-        new ZxDialog(this).setTitle("ЗВУК НОВОГО СООБЩЕНИЯ")
+        new ZxDialog(this).setTitle("ЗВУК СООБЩЕНИЯ")
                 .setSingleChoiceItems(names.toArray(new String[0]), sel, (d, w) -> {
                     String key = keys.get(w);
                     if (Snd.CUSTOM.equals(key) && !Snd.customFile(this).isFile()) {
@@ -478,7 +458,109 @@ public class MainActivity extends Activity {
                     Snd.preview(this, key);
                 })
                 .setNeutralButton("СВОЙ ФАЙЛ", (d, w) -> pickCustomSound())
-                .setPositiveButton("ГОТОВО", null).show();
+                .setNegativeButton("< НАЗАД", (d, w) -> {
+                    Snd.stopAll();
+                    menuSound();
+                }).show();
+    }
+
+    /** Звук загрузки (заставки): АВТО, звук любой темы или выключен. */
+    private void menuBootSound() {
+        final List<String> keys = new ArrayList<>(), names = new ArrayList<>();
+        keys.add(Snd.AUTO);
+        names.add("АВТО (СЕЙЧАС " + Zx.THEME_NAMES[Zx.theme(this)] + ")");
+        for (int i = 0; i < Zx.THEMES; i++) {
+            keys.add(Snd.THEME_SND[i]);
+            names.add(Zx.THEME_NAMES[i]);
+        }
+        keys.add(Snd.OFF);
+        names.add("ВЫКЛ");
+        int sel = Math.max(0, keys.indexOf(Snd.bootChoice(this)));
+        new ZxDialog(this).setTitle("ЗВУК ЗАГРУЗКИ")
+                .setSingleChoiceItems(names.toArray(new String[0]), sel, (d, w) -> {
+                    Zx.prefs(this).edit().putString("bootSnd", keys.get(w)).apply();
+                    Snd.previewBoot(this, keys.get(w));
+                })
+                .setNegativeButton("< НАЗАД", (d, w) -> {
+                    Snd.stopAll();
+                    menuSound();
+                }).show();
+    }
+
+    /** НАСТРОЙКИ. */
+    private void menuSettings() {
+        final boolean px = Zx.pixelMessages(this);
+        String[] items = {
+                "МОЁ ИМЯ ДЛЯ ВИЗИТКИ",
+                "СДЕЛАТЬ ОСНОВНЫМ: " + onOff(SmsStore.isDefault(this)),
+                "ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: " + onOff(Sender.autoPlain(this)),
+                "SIM ДЛЯ ОТПРАВКИ",
+                "ТОЛЬКО ЭТА SIM: " + onOff(Sender.onlySim(this)),
+                "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ")};
+        submenu("НАСТРОЙКИ", items, (d, w) -> {
+            switch (w) {
+                case 0: myName(); return;
+                case 1: defaultSmsDialog(); return;
+                case 2: {
+                    boolean on = !Sender.autoPlain(this);
+                    Zx.prefs(this).edit().putBoolean("autoPlain", on).apply();
+                    Toast.makeText(this, on
+                            ? "Если обычная SMS выходит не дороже ZX, текст уйдёт обычной — её прочтёт любой телефон"
+                            : "Текст всегда уходит через ZX (обычной SMS — долгим нажатием на ПУСК)", Toast.LENGTH_LONG).show();
+                    break;
+                }
+                case 3: SimDialog.show(this, null); return;
+                case 4: onlySimDialog(); return;
+                case 5:
+                    if (Zx.modern(this)) {
+                        Toast.makeText(this, "В темах MODERN и TELEGRAM — всегда обычный шрифт", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Zx.prefs(this).edit().putBoolean("pixelMsgs", !px).apply();
+                    break;
+            }
+            menuSettings();
+        }, this::menu);
+    }
+
+    /** ПОМОЩЬ. */
+    private void menuHelp() {
+        String[] items = {
+                "ЖУРНАЛ ОТПРАВКИ",
+                "ТЕСТ СЖАТИЯ",
+                "БЕЗОПАСНОСТЬ",
+                "КАК ЭТО РАБОТАЕТ",
+                "ЕСЛИ SMS НЕ УХОДЯТ (OPPO, XIAOMI...)",
+                "НАПИСАТЬ АВТОРУ"};
+        submenu("ПОМОЩЬ", items, (d, w) -> {
+            switch (w) {
+                case 0: sendLog(); break;
+                case 1: compressionTest(); break;
+                case 2: privacy(false); break;
+                case 3: about(); break;
+                case 4: sendHelp(); break;
+                case 5: writeAuthor(); break;
+            }
+        }, this::menu);
+    }
+
+    /**
+     * Написать автору: чат с GeX (номер в интерфейсе не показывается). Только когда ZX-SMS — основное
+     * SMS-приложение: иначе ответ автора уйдёт в другое приложение и переписка разорвётся.
+     */
+    private void writeAuthor() {
+        if (!SmsStore.isDefault(this)) {
+            new ZxDialog(this).setTitle("НАПИСАТЬ АВТОРУ")
+                    .setMessage("Написать автору (GeX) можно, когда ZX-SMS — основное приложение для SMS: "
+                            + "так ответ придёт прямо сюда, в этот же чат.\n\n"
+                            + "Сообщение уйдёт обычной SMS-ценой вашего тарифа. Вопросы, идеи, найденные ошибки — всё пригодится.")
+                    .setPositiveButton("СДЕЛАТЬ ОСНОВНЫМ", (d, w) -> SmsStore.request(this))
+                    .setNegativeButton("< НАЗАД", (d, w) -> menuHelp()).show();
+            return;
+        }
+        String k = Zx.keyOf(Zx.AUTHOR_PHONE);
+        Db.get(this).ensureChat(k, Zx.AUTHOR_PHONE, Zx.AUTHOR_NAME);
+        openChat(k);
     }
 
     private void pickCustomSound() {
@@ -506,21 +588,6 @@ public class MainActivity extends Activity {
         new ZxDialog(this).setTitle("♥ ПОДДЕРЖАТЬ АВТОРА").setView(sv)
                 .setPositiveButton("ОТКРЫТЬ ЮMONEY", (d, w) -> Updater.open(this, Updater.DONATE))
                 .setNegativeButton("ПОЗЖЕ", null).show();
-    }
-
-    /** Выбор оформления. Экран пересоздаётся сразу. */
-    private void themeDialog() {
-        new ZxDialog(this).setTitle("ОФОРМЛЕНИЕ")
-                .setSingleChoiceItems(new String[]{
-                        "ZX SPECTRUM — как в 1982-м",
-                        "ЖК-ЭКРАН — тёмные чернила на оливковом стекле",
-                        "ТЕРМИНАЛ — зелёный люминофор",
-                        "СОВРЕМЕННАЯ — спокойные цвета, обычный шрифт"}, Zx.theme(this), (d, w) -> {
-                    d.dismiss();
-                    if (w == Zx.theme(this)) return;
-                    Zx.setTheme(this, w);
-                    recreate();
-                }).show();
     }
 
     /** Работать только с одной SIM: принимать ZX-кадры только с неё и отправлять только с неё. */
@@ -572,7 +639,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("ПОНЯТНО", (d, w) -> Zx.prefs(this).edit().putBoolean("privacyOk", true).apply());
         if (first) b.setNeutralButton("ОФОРМЛЕНИЕ", (d, w) -> {
             Zx.prefs(this).edit().putBoolean("privacyOk", true).apply();
-            themeDialog();
+            menuTheme();
         });
         b.show();
     }
@@ -667,8 +734,11 @@ public class MainActivity extends Activity {
                 + "ZX-SMS сжимает текст арифметическим кодером с моделью русского языка (~3 бита на букву вместо 16) "
                 + "и упаковывает биты в 158 латинских символов + метка «ZX». Получается одна обычная SMS на 160 символов, "
                 + "в которой лежит 300–360 русских букв.\n\n"
-                + "КАРТИНКИ (IMG): вейвлет-кодек как в JPEG 2000 — без «квадратиков», поток режется ровно по бюджету. "
-                + "Автоуменьшатор сам подбирает размер под 1–16 SMS. По тапу — вид экрана ZX Spectrum.\n\n"
+                + "КАРТИНКИ (IMG → ЗАГР): два формата на выбор. СЖАТОЕ — вейвлет-кодек как в JPEG 2000, для фото. "
+                + "ВЕКТОР — картинка перерисовывается фигурами: рисунки, схемы и логотипы выходят чётче и в разы дешевле. "
+                + "Приложение считает оба и само ставит ★ на тот, что ближе к оригиналу; число SMS — потолок, часто хватает меньше.\n\n"
+                + "РИСУНОК (IMG → РИС): рисуй пальцем — уходят линии, а не точки. Схема «как пройти» — 1–2 SMS, "
+                + "у получателя она чёткая при любом увеличении. Получателю нужна версия 3.6 или новее.\n\n"
                 + "ФОРМУЛЫ (f(x)): своя модель сжатия (~3 бита на символ), дроби, корни, степени, интегралы рисуются как в учебнике.\n\n"
                 + "ГОЛОС (MIC): речевой кодек Codec2 (700 или 1300 бит/с) + арифметическое сжатие и вырезание пауз: ~1 с речи на SMS.\n\n"
                 + "КНИГА: кто пользуется ZX-SMS — появляется сам по первой ZX-SMS или визитке (ВИЗ).\n\n"
@@ -684,8 +754,11 @@ public class MainActivity extends Activity {
                 + "ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: короткий текст латиницей сжимается хуже, чем обычная SMS. "
                 + "Если обычных SMS выходит не больше, чем ZX, приложение само отправит обычной — её прочтёт любой телефон. "
                 + "Выключается в МЕНЮ.\n\n"
-                + "ЗВУКИ: у каждой темы свои звуки кнопок и свой звук нового сообщения. Можно выбрать любой встроенный, "
-                + "системный или свой файл (МЕНЮ → ЗВУКИ). Беззвучный режим и «Не беспокоить» приложение соблюдает.\n\n"
+                + "ТЕМЫ (МЕНЮ → ТЕМА): ZX SPECTRUM, ЖК-ЭКРАН, PIPBOY, MODERN, TELEGRAM.\n\n"
+                + "ЗВУКИ (МЕНЮ → ЗВУК): у каждой темы свои звуки кнопок, нового сообщения и загрузки. Звук сообщения — "
+                + "любой темы, системный или свой файл. Беззвучный режим и «Не беспокоить» приложение соблюдает.\n\n"
+                + "НЕДОСОБРАННОЕ: если пришли не все части, под перепиской видно «ПРИНЯТО 2 ИЗ 8». Остальное можно подождать "
+                + "или отбросить; само исчезнет через 2 суток после последней части.\n\n"
                 + "ЧАСТЫЕ ВОПРОСЫ\n"
                 + "• В обычном SMS-приложении дублируются «кракозябры»? Это нормально: Android отдаёт каждую SMS всем "
                 + "приложениям с доступом к SMS, а скрыть её у другого приложения нельзя. Решение — сделать ZX-SMS основным "
@@ -774,7 +847,7 @@ public class MainActivity extends Activity {
             } else h = (Holder) cv.getTag();
             Db.Chat ch = chats.get(i);
             h.name.setText(ch.title());
-            h.last.setText(ch.lastText == null || ch.lastText.isEmpty() ? ch.phone : Zx.toEmoji(ch.lastText.replace('\n', ' ')));
+            h.last.setText(ch.lastText == null || ch.lastText.isEmpty() ? ch.sub() : Zx.toEmoji(ch.lastText.replace('\n', ' ')));
             h.time.setText(Zx.time(ch.lastTs));
             h.badge.setVisibility(ch.unread > 0 ? View.VISIBLE : View.GONE);
             h.badge.setText(String.valueOf(ch.unread));
@@ -800,7 +873,10 @@ public class MainActivity extends Activity {
             tp.setTextSize(Zx.dp(c, 11));
             tp.setTextAlign(Paint.Align.CENTER);
             setClickable(true);
-            setOnClickListener(v -> finishLoad());
+            setOnClickListener(v -> {
+                Snd.stopAll(); // пропустили заставку — и звук не нужен
+                finishLoad();
+            });
         }
 
         private void finishLoad() {

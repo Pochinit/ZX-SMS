@@ -39,17 +39,33 @@ public final class Zx {
             B_GREEN = 0xFF00FF00, B_CYAN = 0xFF00FFFF, B_YELLOW = 0xFFFFFF00, B_WHITE = 0xFFFFFFFF;
     /** Подсказка в полях ввода и мелкий текст на пузырях. */
     public static int HINT = 0xFF7070FF, META = 0xFF202020;
+    /**
+     * Пузыри переписки. В большинстве тем они выводятся из основных ролей (входящий — B_WHITE с текстом BLACK,
+     * исходящий — CYAN/B_CYAN), а тема TELEGRAM задаёт их сама: тёмные пузыри со светлым текстом.
+     */
+    public static int BUB_IN = 0xFFFFFFFF, BUB_OUT = 0xFF00D7D7, BUB_OUT_OK = 0xFF00FFFF, BUB_ERR = 0xFFFF0000,
+            BUB_TEXT = 0xFF000000, BUB_META = 0xFF202020, BUB_SMS = 0xFFD7D7D7, BUB_BEACON = 0xFFFFFF00;
 
     public static final String ACTION_UPDATE = "ru.pokrova.zxsms.UPDATE_UI";
 
+    /** «Написать автору»: номер не показывается нигде в интерфейсе, только имя. */
+    public static final String AUTHOR_PHONE = "+79787200307", AUTHOR_NAME = "GeX";
+
+    public static boolean isAuthor(String k) {
+        return k != null && k.equals(keyOf(AUTHOR_PHONE));
+    }
+
     // ---------------- темы ----------------
-    public static final int THEME_ZX = 0, THEME_LCD = 1, THEME_TERM = 2, THEME_MODERN = 3;
-    public static final String[] THEME_NAMES = {"ZX SPECTRUM", "ЖК-ЭКРАН (LCD)", "ТЕРМИНАЛ", "СОВРЕМЕННАЯ"};
+    public static final int THEME_ZX = 0, THEME_LCD = 1, THEME_TERM = 2, THEME_MODERN = 3, THEME_TG = 4, THEMES = 5;
+    public static final String[] THEME_NAMES = {"ZX SPECTRUM", "ЖК-ЭКРАН", "PIPBOY", "MODERN", "TELEGRAM"};
     /** Порядок: BLACK, BLUE, RED, MAGENTA, GREEN, CYAN, YELLOW, WHITE, B_BLUE, B_RED, B_MAGENTA, B_GREEN, B_CYAN, B_YELLOW, B_WHITE. */
     private static final int[] ZX_PAL = {0xFF000000, 0xFF0000D7, 0xFFD70000, 0xFFD700D7, 0xFF00D700, 0xFF00D7D7, 0xFFD7D700, 0xFFD7D7D7,
             0xFF0000FF, 0xFFFF0000, 0xFFFF00FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFFFF00, 0xFFFFFFFF};
     private static final int[] MODERN_PAL = {0xFF111827, 0xFF1E293B, 0xFFDC2626, 0xFF7C3AED, 0xFF22C55E, 0xFF38BDF8, 0xFFFACC15, 0xFFE5E7EB,
             0xFF3B82F6, 0xFFF87171, 0xFFA78BFA, 0xFF4ADE80, 0xFF7DD3FC, 0xFFFDE047, 0xFFF9FAFB};
+    /** Мессенджер в ночных цветах: тёмно-синий фон, голубые акценты, тёмные пузыри. */
+    private static final int[] TG_PAL = {0xFF0E1621, 0xFF17212B, 0xFFE0645C, 0xFF8E6FD8, 0xFF4FAE4E, 0xFF3E7FBF, 0xFFE5A64B, 0xFF8A9BAC,
+            0xFF5288C1, 0xFFEC7A71, 0xFFA98BEA, 0xFF6CC36B, 0xFF6AB3F3, 0xFFF0C25C, 0xFFF1F4F7};
     private static int theme = -1;
 
     public static int theme(Context c) {
@@ -57,8 +73,10 @@ public final class Zx {
         return theme;
     }
 
+    /** «Современный» вид: обычный шрифт, скруглённые углы, системный курсор (темы MODERN и TELEGRAM). */
     public static boolean modern(Context c) {
-        return theme(c) == THEME_MODERN;
+        int t = theme(c);
+        return t == THEME_MODERN || t == THEME_TG;
     }
 
     /** Светлый фон (статус-бар с тёмными значками). */
@@ -80,7 +98,7 @@ public final class Zx {
     /** Подставить палитру выбранной темы. Вызывать в onCreate каждого экрана (дёшево, повторно — без эффекта). */
     public static synchronized void applyTheme(Context c) {
         int t = prefs(c).getInt("theme", THEME_ZX);
-        if (t < 0 || t > 3) t = THEME_ZX;
+        if (t < 0 || t >= THEMES) t = THEME_ZX;
         if (t == theme) return;
         theme = t;
         int[] p = new int[15];
@@ -96,6 +114,9 @@ public final class Zx {
                 case THEME_MODERN:
                     p[i] = MODERN_PAL[i];
                     break;
+                case THEME_TG:
+                    p[i] = TG_PAL[i];
+                    break;
                 default:
                     p[i] = ZX_PAL[i];
             }
@@ -104,6 +125,13 @@ public final class Zx {
         B_BLUE = p[8]; B_RED = p[9]; B_MAGENTA = p[10]; B_GREEN = p[11]; B_CYAN = p[12]; B_YELLOW = p[13]; B_WHITE = p[14];
         HINT = t == THEME_ZX ? 0xFF7070FF : mix(BLACK, B_WHITE, 0.45f);
         META = mix(BLACK, B_WHITE, 0.12f);
+        if (t == THEME_TG) {
+            BUB_IN = 0xFF182533; BUB_OUT = 0xFF2B5278; BUB_OUT_OK = 0xFF2B5278; BUB_ERR = 0xFF6E2E35;
+            BUB_TEXT = 0xFFF1F4F7; BUB_META = 0xFF8FA6BC; BUB_SMS = 0xFF1F2C3A; BUB_BEACON = 0xFF2F3B22;
+        } else {
+            BUB_IN = B_WHITE; BUB_OUT = CYAN; BUB_OUT_OK = B_CYAN; BUB_ERR = B_RED;
+            BUB_TEXT = BLACK; BUB_META = META; BUB_SMS = WHITE; BUB_BEACON = B_YELLOW;
+        }
         smileCache.evictAll();
     }
 

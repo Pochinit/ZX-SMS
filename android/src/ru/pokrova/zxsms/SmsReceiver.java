@@ -136,6 +136,12 @@ public class SmsReceiver extends BroadcastReceiver {
                     text = "[КАРТИНКА " + ct.picture.w + "x" + ct.picture.h + "]";
                     note = "Картинка";
                     break;
+                case ZxCodec.TYPE_VECTOR:
+                    kind = Db.KIND_IMAGE;
+                    data = f.version + ":" + ZxCodec.bitsToString(all);
+                    text = "[РИСУНОК]";
+                    note = "Рисунок";
+                    break;
                 case ZxCodec.TYPE_FORMULA:
                     kind = Db.KIND_FORMULA;
                     text = ct.text;
@@ -160,7 +166,9 @@ public class SmsReceiver extends BroadcastReceiver {
                     note = text;
             }
         } catch (Exception ex) {
-            text = "[ZX: не удалось расшифровать сообщение]";
+            // тип из будущей версии (6, 7...) — честно сказать «обнови», а не «не удалось»
+            boolean newer = ex.getMessage() != null && ex.getMessage().startsWith("неизвестный тип");
+            text = newer ? "[ZX: сообщение нового вида — обнови ZX-SMS: МЕНЮ → ОБНОВЛЕНИЕ]" : "[ZX: не удалось расшифровать сообщение]";
             note = text;
         }
         long id = db.insertMsg(k, false, text, System.currentTimeMillis(), Db.ST_IN, parts.size(), plain, kind, data);

@@ -90,7 +90,7 @@ public class ChatActivity extends Activity {
 
         TextView back = Zx.button(this, "<", Zx.YELLOW, Zx.BLACK);
         back.setOnClickListener(v -> finish());
-        root.addView(Zx.header(this, back, chat.title(), chat.phone));
+        root.addView(Zx.header(this, back, chat.title(), chat.sub()));
 
         FrameLayout box = new FrameLayout(this);
         box.setBackgroundColor(Zx.BLACK);
@@ -114,14 +114,17 @@ public class ChatActivity extends Activity {
             return true;
         });
 
-        pending = Zx.text(this, "", 9, Zx.BLACK);
+        // недособранное сообщение: строка под перепиской (не поверх картинок), по нажатию — подробности
+        pending = Zx.text(this, "", 8, Zx.BLACK);
         pending.setBackgroundColor(Zx.B_YELLOW);
         int pp = Zx.dp(this, 8);
         pending.setPadding(pp, pp, pp, pp);
-        FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        pl.topMargin = pp;
-        box.addView(pending, pl);
+        pending.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams pl = Zx.lp(-1, -2, 0);
+        pl.topMargin = Zx.dp(this, 6);
+        root.addView(pending, pl);
         pending.setVisibility(View.GONE);
+        pending.setOnClickListener(v -> pendingDialog());
 
         // строка статистики
         stats = Zx.text(this, "", 8, Zx.B_YELLOW);
@@ -271,9 +274,36 @@ public class ChatActivity extends Activity {
         msgs.clear();
         msgs.addAll(db.msgs(k));
         adapter.notifyDataSetChanged();
-        int pend = db.pendingParts(k);
-        pending.setVisibility(pend > 0 ? View.VISIBLE : View.GONE);
-        pending.setText("ПРИНИМАЮ ЧАСТИ: " + pend + "...");
+        List<Db.Pending> pend = db.pending(k);
+        pending.setVisibility(pend.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!pend.isEmpty()) {
+            Db.Pending p = pend.get(0);
+            pending.setText("ПРИНЯТО " + p.got + " ИЗ " + p.total + " ЧАСТЕЙ • ЖДУ ОСТАЛЬНЫЕ"
+                    + (pend.size() > 1 ? " (+" + (pend.size() - 1) + ")" : "") + " • ПОДРОБНЕЕ");
+        }
+    }
+
+    /** Что с недособранным сообщением и как от него избавиться. */
+    private void pendingDialog() {
+        List<Db.Pending> pend = Db.get(this).pending(k);
+        if (pend.isEmpty()) {
+            refresh();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.US);
+        for (Db.Pending p : pend)
+            sb.append("• ").append(p.got).append(" из ").append(p.total).append(" частей, последняя — ").append(f.format(new java.util.Date(p.last))).append('\n');
+        sb.append("\nОстальные части ещё могут прийти: SMS иногда задерживаются, особенно если телефон был без сети. ")
+                .append("Если отправитель удалил сообщение или передумал, они не придут — такие части сами исчезнут через ")
+                .append(Db.FRAG_TTL / 3600000 / 24).append(" суток после последней.");
+        new ZxDialog(this).setTitle("ПРИШЛО НЕ ЦЕЛИКОМ").setMessage(sb.toString())
+                .setPositiveButton("ЖДАТЬ", null)
+                .setNegativeButton("ОТБРОСИТЬ", (d, w) -> {
+                    Db.get(this).dropPending(k);
+                    refresh();
+                    showReport("0 OK — НЕДОСОБРАННОЕ ОТБРОШЕНО");
+                }).show();
     }
 
     private void updateStats() {
@@ -310,8 +340,30 @@ public class ChatActivity extends Activity {
         sendBtn.setEnabled(!tooLong);
     }
 
+    /** IMG: загрузить картинку (растр или вектор на выбор) или нарисовать пальцем (вектор). */
+    private void imageMenu() {
+        new ZxDialog(this).setTitle("КАРТИНКА")
+                .setItems(new String[]{"ЗАГР — ФОТО ИЛИ КАРТИНКА ИЗ ГАЛЕРЕИ", "РИС — НАРИСОВАТЬ ПАЛЬЦЕМ (ВЕКТОР)"}, (d, w) -> {
+                    if (w == 0) pickImage();
+                    else DrawDialog.show(this, (stream, parts) -> {
+                        if (!canSend()) return;
+                        ZxImage.Fit f = new ZxImage.Fit();
+                        f.stream = stream;
+                        f.bits = stream.n;
+                        ZxCodec.Content ct = Zx.codec(this).decodeStream(stream.b, stream.n);
+                        f.preview = ct.picture;
+                        f.w = ct.picture.w;
+                        f.h = ct.picture.h;
+                        Sender.sendPicture(this, k, chat.phone, f);
+                        showReport("0 OK, 0:1");
+                        refresh();
+                    });
+                })
+                .setNegativeButton("ОТМЕНА", null).show();
+    }
+
     private void tool(int which) {
-        if (which == 0) pickImage();
+        if (which == 0) imageMenu();
         else if (which == 1) FormulaDialog.show(this, f -> {
             if (!canSend()) return;
             Sender.sendFormula(this, k, chat.phone, f);
@@ -703,7 +755,7 @@ public class ChatActivity extends Activity {
                 else framesDialog(fr, null);
             } else if (it.startsWith("ОТКР")) {
                 ZxImage.Picture p = Zx.picture(this, m);
-                if (p != null) viewer(p, m.parts);
+                if (p != null) viewer(m, p, m.parts);
             } else if (it.startsWith("ПРОС")) {
                 play(m);
             } else if (it.startsWith("ОТПР")) {
@@ -800,15 +852,23 @@ public class ChatActivity extends Activity {
     }
 
     private int dlgParts = 1;
-    private boolean dlgColor = true, dlgZx = false;
+    private boolean dlgColor = true, dlgZx = false, dlgVector = false, dlgFormatChosen = false;
     private ZxImage.Fit dlgFit;
     private int dlgGen = 0;
+
+    /** Подбор с кешем: один и тот же вариант не считается дважды, пока открыт диалог. */
+    private static final class FitCache {
+        final java.util.HashMap<String, ZxImage.Fit> fits = new java.util.HashMap<>();
+        final java.util.HashMap<String, Double> sims = new java.util.HashMap<>();
+    }
 
     private void imageDialog(final Bitmap src) {
         final int sw = src.getWidth(), sh = src.getHeight();
         final int[] px = new int[sw * sh];
         src.getPixels(px, 0, sw, 0, 0, sw, sh);
         dlgFit = null;
+        dlgFormatChosen = false;
+        final FitCache cache = new FitCache();
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -828,7 +888,24 @@ public class ChatActivity extends Activity {
         info.setPadding(p, p, p, p);
         box.addView(info, Zx.lp(-1, -2, 0));
 
-        box.addView(Zx.text(this, "\nСКОЛЬКО SMS:", 9, Zx.B_WHITE));
+        // формат: СЖАТОЕ (растровый кодек) или ВЕКТОР (фигуры); подсказка — у какого сходство с оригиналом выше
+        box.addView(Zx.text(this, "\nФОРМАТ:", 9, Zx.B_WHITE));
+        LinearLayout fmtRow = new LinearLayout(this);
+        fmtRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView rasterBtn = toggle("СЖАТОЕ", true), vectorBtn = toggle("ВЕКТОР", false);
+        fmtRow.addView(rasterBtn, Zx.lp(0, -2, 1));
+        LinearLayout.LayoutParams vl = Zx.lp(0, -2, 1);
+        vl.leftMargin = Zx.dp(this, 6);
+        fmtRow.addView(vectorBtn, vl);
+        LinearLayout.LayoutParams frl = Zx.lp(-1, -2, 0);
+        frl.topMargin = Zx.dp(this, 6);
+        box.addView(fmtRow, frl);
+        final TextView fmtHint = Zx.text(this, "СЖАТОЕ — для фото. ВЕКТОР — для рисунков, схем, логотипов: чётко и дёшево. "
+                + "% — сходство с оригиналом, ★ — что лучше для этой картинки.", 7, Zx.B_WHITE);
+        fmtHint.setPadding(0, Zx.dp(this, 6), 0, 0);
+        box.addView(fmtHint);
+
+        box.addView(Zx.text(this, "\nСКОЛЬКО SMS (НЕ БОЛЬШЕ):", 9, Zx.B_WHITE));
         LinearLayout partsRow = new LinearLayout(this);
         partsRow.setOrientation(LinearLayout.HORIZONTAL);
         final TextView[] pb = new TextView[PART_CHOICES.length];
@@ -836,7 +913,7 @@ public class ChatActivity extends Activity {
         prl.topMargin = Zx.dp(this, 6);
         box.addView(partsRow, prl);
 
-        LinearLayout optRow = new LinearLayout(this);
+        final LinearLayout optRow = new LinearLayout(this);
         optRow.setOrientation(LinearLayout.HORIZONTAL);
         final TextView colorBtn = toggle("ЦВЕТ", true), zxBtn = toggle("ZX-ВИД", false);
         optRow.addView(colorBtn, Zx.lp(0, -2, 1));
@@ -865,35 +942,90 @@ public class ChatActivity extends Activity {
         final AlertDialog dlg = new ZxDialog(this).setView(sv).show();
 
         final Runnable[] recompute = new Runnable[1];
+        // подписи кнопок формата: сходство с оригиналом и звёздочка у лучшего
+        final Runnable labels = () -> {
+            String kr = dlgParts + "/r/" + dlgColor, kv = dlgParts + "/v";
+            Double sr = cache.sims.get(kr), svv = cache.sims.get(kv);
+            boolean vBetter = sr != null && svv != null && svv > sr + 0.02;
+            boolean rBetter = sr != null && svv != null && sr > svv + 0.02;
+            // две строки: название и сходство (★ — лучший), чтобы звёздочка не переносилась отдельно
+            rasterBtn.setText("СЖАТОЕ\n" + (sr != null ? pct(sr) : "...") + (rBetter ? " ★" : ""));
+            vectorBtn.setText("ВЕКТОР\n" + (svv != null ? pct(svv) : cache.fits.containsKey(kv) ? "НЕ ВЛЕЗ" : "...") + (vBetter ? " ★" : ""));
+            setToggle(rasterBtn, !dlgVector);
+            setToggle(vectorBtn, dlgVector);
+        };
         recompute[0] = () -> {
             for (int i = 0; i < pb.length; i++) setToggle(pb[i], PART_CHOICES[i] == dlgParts);
             setToggle(colorBtn, dlgColor);
             colorBtn.setText(dlgColor ? "ЦВЕТ" : "Ч-Б");
             setToggle(zxBtn, dlgZx);
+            optRow.setVisibility(dlgVector ? View.GONE : View.VISIBLE);
+            labels.run();
             go.setEnabled(false);
-            info.setText("LOADING... ПОДБИРАЮ РАЗМЕР И КАЧЕСТВО");
+            info.setText(dlgVector ? "LOADING... ПЕРЕРИСОВЫВАЮ В ВЕКТОР" : "LOADING... ПОДБИРАЮ РАЗМЕР И КАЧЕСТВО");
             final int gen = ++dlgGen;
             final int parts = dlgParts;
-            final boolean color = dlgColor;
+            final boolean color = dlgColor, vec = dlgVector, zxView = dlgZx;
             new Thread(() -> {
-                final ZxImage.Fit f = ZxCodec.fitImage(px, sw, sh, parts, color);
-                final Bitmap shown = f == null ? null : (dlgZx ? Zx.zxBitmap(f.preview) : Zx.bitmap(f.preview));
-                h.post(() -> {
-                    if (gen != dlgGen || !dlg.isShowing()) return;
-                    dlgFit = f;
-                    if (f == null) {
-                        info.setText("НЕ ВЛЕЗАЕТ — ВЫБЕРИ БОЛЬШЕ SMS");
-                        iv.setImageDrawable(null);
-                        return;
+                // сначала выбранный формат — его показать сразу, потом второй — для сравнения
+                boolean[] order = {vec, !vec};
+                for (int o = 0; o < 2; o++) {
+                    final boolean v = order[o];
+                    final boolean shownNow = o == 0;
+                    final String key = v ? parts + "/v" : parts + "/r/" + color;
+                    ZxImage.Fit f;
+                    synchronized (cache) {
+                        f = cache.fits.get(key);
                     }
-                    BitmapDrawable bd = new BitmapDrawable(getResources(), shown);
-                    bd.setFilterBitmap(!dlgZx);
-                    iv.setImageDrawable(bd);
-                    info.setText("ТАК УВИДИТ ПОЛУЧАТЕЛЬ:\n" + f.w + "x" + f.h + " ТОЧЕК • " + f.bits + " БИТ • "
-                            + ZxCodec.partsFor(f.bits) + " SMS\nКАЧЕСТВО: " + quality(f.psnr)
-                            + String.format(Locale.US, " (%.1f дБ)", f.psnr));
-                    go.setEnabled(true);
-                });
+                    if (f == null && !cache.fits.containsKey(key)) {
+                        f = v ? ZxVector.fit(px, sw, sh, parts, fr -> {
+                            if (shownNow) h.post(() -> {
+                                if (gen == dlgGen) info.setText("LOADING... ПЕРЕРИСОВЫВАЮ В ВЕКТОР " + (int) (fr * 100) + "%");
+                            });
+                        }) : ZxCodec.fitImage(px, sw, sh, parts, color);
+                        double sim = f == null ? -1 : ZxVector.ssim(px, sw, sh, f.preview.argb, f.preview.w, f.preview.h);
+                        synchronized (cache) {
+                            cache.fits.put(key, f);
+                            if (f != null) cache.sims.put(key, sim);
+                        }
+                    }
+                    final ZxImage.Fit ff = f;
+                    final boolean first = o == 0;
+                    final Bitmap shown = first && ff != null ? (!v && zxView ? Zx.zxBitmap(ff.preview) : Zx.bitmap(ff.preview)) : null;
+                    h.post(() -> {
+                        if (gen != dlgGen || !dlg.isShowing()) return;
+                        labels.run();
+                        if (!first) {
+                            // оба посчитаны: при первом показе выбрать лучший формат за человека
+                            if (!dlgFormatChosen) {
+                                dlgFormatChosen = true;
+                                Double sr = cache.sims.get(parts + "/r/" + color), svv = cache.sims.get(parts + "/v");
+                                boolean better = sr != null && svv != null && svv > sr + 0.02;
+                                if (better != dlgVector) {
+                                    dlgVector = better;
+                                    recompute[0].run();
+                                }
+                            }
+                            return;
+                        }
+                        dlgFit = ff;
+                        if (ff == null) {
+                            info.setText("НЕ ВЛЕЗАЕТ — ВЫБЕРИ БОЛЬШЕ SMS");
+                            iv.setImageDrawable(null);
+                            return;
+                        }
+                        BitmapDrawable bd = new BitmapDrawable(getResources(), shown);
+                        bd.setFilterBitmap(v || !zxView);
+                        iv.setImageDrawable(bd);
+                        int used = ZxCodec.partsFor(ff.bits);
+                        Double sim = cache.sims.get(key);
+                        info.setText("ТАК УВИДИТ ПОЛУЧАТЕЛЬ:\n"
+                                + (v ? "РИСУНОК: " + ff.q + " ФИГУР" : ff.w + "x" + ff.h + " ТОЧЕК") + " • " + ff.bits + " БИТ • " + used + " SMS"
+                                + (used < parts ? " (ХВАТИЛО " + used + ")" : "")
+                                + "\nСХОДСТВО С ОРИГИНАЛОМ: " + (sim == null ? "?" : pct(sim)));
+                        go.setEnabled(true);
+                    });
+                }
             }).start();
         };
 
@@ -908,6 +1040,18 @@ public class ChatActivity extends Activity {
             if (i > 0) l.leftMargin = Zx.dp(this, 6);
             partsRow.addView(pb[i], l);
         }
+        rasterBtn.setOnClickListener(v -> {
+            dlgFormatChosen = true;
+            if (!dlgVector) return;
+            dlgVector = false;
+            recompute[0].run();
+        });
+        vectorBtn.setOnClickListener(v -> {
+            dlgFormatChosen = true;
+            if (dlgVector) return;
+            dlgVector = true;
+            recompute[0].run();
+        });
         colorBtn.setOnClickListener(v -> {
             dlgColor = !dlgColor;
             recompute[0].run();
@@ -924,7 +1068,13 @@ public class ChatActivity extends Activity {
             showReport("0 OK, 0:1");
             refresh();
         });
+        dlg.setOnDismissListener(d -> dlgGen++); // остановить подписи от недосчитанного
         recompute[0].run();
+    }
+
+    /** Сходство (SSIM) в процентах для подписи. */
+    private static String pct(double ssim) {
+        return Math.max(0, Math.min(100, (int) Math.round(ssim * 100))) + "%";
     }
 
     private static String quality(double psnr) {
@@ -951,6 +1101,15 @@ public class ChatActivity extends Activity {
     }
 
     // ---------------- полноэкранный просмотр ----------------
+    /** Просмотр картинки из сообщения: вектор перерисовывается крупно (линии остаются чёткими). */
+    private void viewer(Db.Msg m, ZxImage.Picture pic, int parts) {
+        if (pic.vector) {
+            ZxCodec.Content ct = Zx.content(this, m);
+            if (ct != null && ct.drawing != null) pic = ZxVector.render(ct.drawing, 720);
+        }
+        viewer(pic, parts);
+    }
+
     private void viewer(final ZxImage.Picture p, final int parts) {
         final Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         LinearLayout root = new LinearLayout(this);
@@ -987,7 +1146,7 @@ public class ChatActivity extends Activity {
             bd.setFilterBitmap(!zx[0]);
             iv.setImageDrawable(bd);
             mode.setText(zx[0] ? "ОБЫЧНЫЙ" : "ZX-ЭКРАН");
-            cap.setText(p.w + "x" + p.h + " ТОЧЕК • " + parts + " SMS" + (zx[0] ? " • 2 ЦВЕТА НА КЛЕТКУ 8x8" : ""));
+            cap.setText((p.vector ? "РИСУНОК (ВЕКТОР)" : p.w + "x" + p.h + " ТОЧЕК") + " • " + parts + " SMS" + (zx[0] ? " • 2 ЦВЕТА НА КЛЕТКУ 8x8" : ""));
         };
         mode.setOnClickListener(v -> {
             zx[0] = !zx[0];
@@ -1064,8 +1223,8 @@ public class ChatActivity extends Activity {
                 hh.img.setScaleType(ImageView.ScaleType.FIT_XY);
                 hh.img.setBackgroundColor(Zx.BLACK);
                 hh.text = new TextView(ChatActivity.this);
-                hh.text.setTextColor(Zx.BLACK);
-                hh.meta = Zx.text(ChatActivity.this, "", 7, Zx.META);
+                hh.text.setTextColor(Zx.BUB_TEXT);
+                hh.meta = Zx.text(ChatActivity.this, "", 7, Zx.BUB_META);
                 hh.meta.setPadding(0, Zx.dp(ChatActivity.this, 8), 0, 0);
                 hh.bubble.addView(hh.img);
                 hh.bubble.addView(hh.text);
@@ -1098,15 +1257,15 @@ public class ChatActivity extends Activity {
                 int iw = Math.min(maxW, Zx.dp(ChatActivity.this, 240));
                 hh.img.setLayoutParams(new LinearLayout.LayoutParams(iw, iw * pic.h / pic.w));
                 final int parts = m.parts;
-                hh.img.setOnClickListener(v -> viewer(pic, parts));
-                extra = " • КАРТИНКА " + pic.w + "x" + pic.h;
+                hh.img.setOnClickListener(v -> viewer(m, pic, parts));
+                extra = pic.vector ? " • РИСУНОК (ВЕКТОР)" : " • КАРТИНКА " + pic.w + "x" + pic.h;
             } else if (m.kind == Db.KIND_FORMULA) {
                 hh.text.setVisibility(View.GONE);
                 hh.img.setVisibility(View.VISIBLE);
                 hh.img.setBackgroundColor(0);
                 Bitmap fb = fcache.get(m.id);
                 if (fb == null) {
-                    fb = Zx.formulaBitmap(ChatActivity.this, m.text, 20, Zx.BLACK);
+                    fb = Zx.formulaBitmap(ChatActivity.this, m.text, 20, Zx.BUB_TEXT);
                     fcache.put(m.id, fb);
                 }
                 hh.img.setImageBitmap(fb);
@@ -1159,19 +1318,19 @@ public class ChatActivity extends Activity {
                 switch (m.status) {
                     case Db.ST_SENDING:
                         st = "ОТПРАВКА " + m.sent + "/" + m.parts + (m.err != null ? " • " + m.err : "...");
-                        bg = Zx.CYAN;
+                        bg = Zx.BUB_OUT;
                         break;
-                    case Db.ST_SENT: st = "ОТПРАВЛЕНО"; bg = Zx.CYAN; break;
-                    case Db.ST_DELIVERED: st = "ДОСТАВЛЕНО"; bg = Zx.B_CYAN; break;
+                    case Db.ST_SENT: st = "ОТПРАВЛЕНО"; bg = Zx.BUB_OUT; break;
+                    case Db.ST_DELIVERED: st = "ДОСТАВЛЕНО"; bg = Zx.BUB_OUT_OK; break;
                     default:
                         st = "ОШИБКА: " + (m.err == null ? "?" : m.err) + "\nДЕРЖИ ДЛЯ ПОВТОРА";
-                        bg = Zx.B_RED;
+                        bg = Zx.BUB_ERR;
                         break;
                 }
                 hh.lp.gravity = Gravity.END;
             } else {
                 st = "";
-                bg = m.kind == Db.KIND_BEACON ? Zx.B_YELLOW : m.kind == Db.KIND_SMS ? Zx.WHITE : Zx.B_WHITE;
+                bg = m.kind == Db.KIND_BEACON ? Zx.BUB_BEACON : m.kind == Db.KIND_SMS ? Zx.BUB_SMS : Zx.BUB_IN;
                 hh.lp.gravity = Gravity.START;
             }
             hh.bubble.setBackground(Zx.block(ChatActivity.this, bg, true));

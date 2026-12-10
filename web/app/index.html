@@ -37,6 +37,15 @@ body { padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-in
 .b-cyan { background:var(--cyan); color:#000; } .b-yellow { background:var(--yellow); color:#000; } .b-blue { background:var(--bblue); color:#fff; }
 .b-black { background:#000; color:#fff; } a.btn { display:flex; align-items:center; justify-content:center; text-align:center; text-decoration:none; box-sizing:border-box; } .b-sel { background:var(--byellow); color:#000; } .b-white { background:var(--white); color:#000; }
 .tool { padding:12px 1px; font-size:9px; min-width:0; letter-spacing:-0.5px; }
+.hint { font-size:8px; line-height:1.6; margin:6px 0; }
+#draw { position:fixed; inset:0; background:#000; display:none; flex-direction:column; gap:6px; z-index:50;
+  padding: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left)); }
+#draw.on { display:flex; }
+#dInfo { font-size:9px; line-height:1.6; color:var(--byellow); white-space:pre-wrap; min-height:30px; }
+#dHold { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+#dCan { touch-action:none; border:1px solid #555; background:#fff; }
+.chip { flex:1; height:40px; border-radius:4px; border:1px solid #666; cursor:pointer; }
+.chip.on { border:4px solid var(--byellow); }
 #bRecv { flex-grow:1.6; }
 /* курсор: системный, но цвета Спектрума; мигание — родное, без перерисовки поля (раньше мигала подсказка и поле дёргалось) */
 #inp { caret-color: var(--bwhite, #FFF); }
@@ -80,7 +89,7 @@ textarea.inp { flex:1; font-family:-apple-system, system-ui, sans-serif; font-si
 textarea.inp.px { font-family:ZX, monospace; font-size:12px; line-height:1.4; }
 textarea.inp::placeholder { color:#7070FF; }
 .report { background:var(--white); color:#000; font-size:8px; padding:4px 8px; display:none; }
-.pending { position:sticky; top:8px; align-self:center; background:var(--byellow); color:#000; font-size:9px; padding:8px; }
+.pending { align-self:stretch; text-align:center; background:var(--byellow); color:#000; font-size:9px; padding:8px; cursor:pointer; }
 .modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:10; padding:12px; }
 .modal.on { display:flex; }
 .dlg { background:var(--blue); padding:14px; width:100%; max-width:440px; max-height:100%; overflow-y:auto; box-shadow:6px 6px 0 #000; display:flex; flex-direction:column; gap:8px; }
@@ -161,6 +170,14 @@ textarea.inp::placeholder { color:#7070FF; }
 
 <input type="file" id="file" accept="image/*" style="display:none">
 <input type="file" id="sndFile" accept="audio/*" style="display:none">
+<div id="draw">
+  <div id="dInfo"></div>
+  <div id="dHold"><canvas id="dCan"></canvas></div>
+  <div class="row" id="dChips"></div>
+  <div class="row"><button class="btn b-cyan grow tool" id="dWid">СРЕДНЕ</button><button class="btn grow tool" id="dBg" style="background:var(--white);color:#000">ФОН</button>
+    <button class="btn b-yellow grow tool" id="dUndo">ОТМЕНА</button><button class="btn b-mag grow tool" id="dClr">СТЕРЕТЬ</button></div>
+  <div class="row"><button class="btn b-yellow" id="dClose">&lt;</button><button class="btn b-red grow" id="dSend">ПУСК</button></div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script src="zxcodec.js"></script>
@@ -169,7 +186,7 @@ textarea.inp::placeholder { color:#7070FF; }
 <script>
 'use strict';
 /* ZX-SMS для iPhone (и любого браузера). Приложение создал GeX, г. Севастополь, 2026. */
-var APP_VERSION = '3.5';
+var APP_VERSION = '3.6';
 var $ = function (id) { return document.getElementById(id); };
 var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -450,8 +467,6 @@ function renderMsgs() {
   var c = DB.chats[cur]; if (!c) return;
   var el = $('msgs'), px = DB.prefs.pixel;
   el.innerHTML = '';
-  var pend = Object.keys(c.frags || {}).reduce(function (s, k) { return s + Object.keys(c.frags[k].parts).length; }, 0);
-  if (pend) { var p = document.createElement('div'); p.className = 'pending'; p.textContent = 'ПРИНЯТО ЧАСТЕЙ: ' + pend + ' — ЖДУ ОСТАЛЬНЫЕ'; el.appendChild(p); }
   c.msgs.forEach(function (m) {
     var b = document.createElement('div');
     var st = '';
@@ -462,9 +477,9 @@ function renderMsgs() {
       var cv = argbToCanvas(pic.argb, pic.w, pic.h);
       var wpx = Math.min(240, el.clientWidth * 0.7);
       cv.style.width = wpx + 'px'; cv.style.height = (wpx * pic.h / pic.w) + 'px';
-      cv.onclick = function () { viewer(pic, m.parts); };
+      cv.onclick = function () { viewer(bigPicture(m, pic), m.parts); };
       b.appendChild(cv);
-      extra = ' • КАРТИНКА ' + pic.w + 'x' + pic.h;
+      extra = pic.vector ? ' • РИСУНОК (ВЕКТОР)' : ' • КАРТИНКА ' + pic.w + 'x' + pic.h;
     } else if (m.kind === 2) {
       var fc = ZXMath.toCanvas(m.text, 20, '#000', null);
       fc.style.maxWidth = '100%'; fc.style.height = 'auto'; fc.style.background = 'transparent';
@@ -496,6 +511,16 @@ function renderMsgs() {
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); msgMenu(m); });
     el.appendChild(b);
   });
+  // недособранное сообщение — внизу переписки, а не поверх неё; по нажатию — подробности и «отбросить»
+  dropStaleFrags(c);
+  var groups = Object.keys(c.frags || {}).map(function (key) { return c.frags[key]; });
+  if (groups.length) {
+    var g0 = groups[0], p = document.createElement('div');
+    p.className = 'pending';
+    p.textContent = 'ПРИНЯТО ' + Object.keys(g0.parts).length + ' ИЗ ' + g0.total + ' ЧАСТЕЙ • ЖДУ ОСТАЛЬНЫЕ' + (groups.length > 1 ? ' (+' + (groups.length - 1) + ')' : '') + ' • ПОДРОБНЕЕ';
+    p.onclick = function () { pendingDialog(c); };
+    el.appendChild(p);
+  }
   var panel = $('msgPanel'); panel.scrollTop = panel.scrollHeight;
 }
 function msgMenu(m) {
@@ -511,7 +536,7 @@ function msgMenu(m) {
     it.onclick = function () {
       var a = it.getAttribute('data-a'); closeModal();
       if (a === 'copy') copy(m.text);
-      else if (a === 'open') { var p = pictureOf(m); if (p) viewer(p, m.parts); }
+      else if (a === 'open') { var p = pictureOf(m); if (p) viewer(bigPicture(m, p), m.parts); }
       else if (a === 'play') { var v = voiceOf(m); if (v) playVoice(v); }
       else if (a === 'again') { if (m.frames) sendFrames(c.phone, m.frames); }
       else if (a === 'frames') { if (m.frames) framesDialog(m.frames); }
@@ -669,6 +694,7 @@ function receive(text, chatKey) {
     c.frags = c.frags || {};
     var key = f.version + '_' + f.msgId + '_' + f.total, g = c.frags[key] || (c.frags[key] = { total: f.total, ts: Date.now(), parts: {} });
     g.parts[f.index] = bitsToB64(f.payload);
+    g.ts = Date.now(); // срок ожидания — от последней пришедшей части
     if (Object.keys(g.parts).length < f.total) { partial++; return; }
     var payloads = []; for (var i = 0; i < f.total; i++) payloads.push(b64ToBits(g.parts[i]));
     delete c.frags[key];
@@ -676,6 +702,7 @@ function receive(text, chatKey) {
     try {
       var r = codec.decodeStream(all, all.length, f.version);
       if (r.type === ZX.TYPE_IMAGE) m = { out: false, text: '[КАРТИНКА ' + r.picture.w + 'x' + r.picture.h + ']', parts: f.total, plain: 0, kind: 1, data: bitsToB64(all), ver: f.version };
+      else if (r.type === ZX.TYPE_VECTOR) m = { out: false, text: '[РИСУНОК]', parts: f.total, plain: 0, kind: 1, data: bitsToB64(all), ver: f.version };
       else if (r.type === ZX.TYPE_FORMULA) m = { out: false, text: r.text, parts: f.total, plain: ZX.plainSmsCount(r.text), kind: 2 };
       else if (r.type === ZX.TYPE_VOICE) m = { out: false, text: (r.voice.frames.length * 0.04).toFixed(1) + ' с', parts: f.total, plain: 0, kind: 3, data: bitsToB64(all), ver: f.version };
       else if (r.type === ZX.TYPE_BEACON) {
@@ -683,11 +710,13 @@ function receive(text, chatKey) {
         bookSeen(c.k, c.phone, r.text, r.platform, f.version);
         if (!c.name) c.name = r.text;
       } else m = { out: false, text: r.text, parts: f.total, plain: ZX.plainSmsCount(r.text), kind: 0 };
-    } catch (e) { m = { out: false, text: '[ZX: не удалось расшифровать сообщение]', parts: f.total, plain: 0, kind: 0 }; }
+    } catch (e) {
+      var newer = /^неизвестный тип/.test(e && e.message || ''); // тип из будущей версии — «обнови», а не «не удалось»
+      m = { out: false, text: newer ? '[ZX: сообщение нового вида — обнови ZX-SMS: МЕНЮ → ПРОВЕРИТЬ ОБНОВЛЕНИЕ]' : '[ZX: не удалось расшифровать сообщение]', parts: f.total, plain: 0, kind: 0 };
+    }
     addMsg(c, m); done++;
   });
-  // старые недособранные части (старше 3 суток) — выбросить
-  Object.keys(c.frags || {}).forEach(function (k) { if (Date.now() - c.frags[k].ts > 3 * 864e5) delete c.frags[k]; });
+  dropStaleFrags(c);
   save();
   if (done) sndNotify(); else if (partial) snd('zx_recv');
   toast(done ? '0 OK: ПРИНЯТО СООБЩЕНИЙ: ' + done + (partial ? ' • ЧАСТЕЙ В ОЖИДАНИИ: ' + partial : '') : 'ПРИНЯТО ЧАСТЕЙ: ' + partial + ' — ЖДУ ОСТАЛЬНЫЕ');
@@ -735,7 +764,13 @@ function handleHash() {
 window.addEventListener('hashchange', handleHash);
 
 // ---------------- картинки ----------------
-$('bImg').onclick = function () { $('file').value = ''; $('file').click(); };
+$('bImg').onclick = function () {
+  var d = modal('<h3>КАРТИНКА</h3><div class="item" id="imLoad">ЗАГР — ФОТО ИЛИ КАРТИНКА ИЗ ГАЛЕРЕИ</div>' +
+    '<div class="item" id="imDraw">РИС — НАРИСОВАТЬ ПАЛЬЦЕМ (ВЕКТОР)</div><button class="btn b-mag" id="imNo" style="margin-top:10px">ОТМЕНА</button>');
+  d.querySelector('#imLoad').onclick = function () { closeModal(); $('file').value = ''; $('file').click(); };
+  d.querySelector('#imDraw').onclick = function () { closeModal(); drawDialog(); };
+  d.querySelector('#imNo').onclick = closeModal;
+};
 $('file').onchange = function () {
   var f = this.files && this.files[0]; if (!f) return;
   report('LOADING "картинка"...');
@@ -753,11 +788,14 @@ $('file').onchange = function () {
   img.onerror = function () { report('R Tape loading error: не картинка'); };
   img.src = url;
 };
-var dlgState = { parts: 1, color: true, zx: false, fit: null, gen: 0 };
+var dlgState = { parts: 1, color: true, zx: false, vec: false, chosen: false, fit: null, gen: 0 };
 function imageDialog(px, sw, sh) {
+  var cache = {}; dlgState.chosen = false; dlgState.vec = false;
   var d = modal('<h3>КАРТИНКА В ZX-SMS</h3><div class="pv"><canvas id="pvC"></canvas></div><div class="info" id="pvI">LOADING...</div>' +
-    '<h3>СКОЛЬКО SMS:</h3><div class="row" id="pvParts"></div>' +
-    '<div class="row"><button class="btn grow" id="pvCol"></button><button class="btn grow" id="pvZx">ZX-ВИД</button></div>' +
+    '<h3>ФОРМАТ:</h3><div class="row"><button class="btn grow" id="pvRas"></button><button class="btn grow" id="pvVec"></button></div>' +
+    '<div class="hint">СЖАТОЕ — для фото. ВЕКТОР — для рисунков, схем, логотипов: чётко и дёшево. % — сходство с оригиналом, ★ — что лучше.</div>' +
+    '<h3>СКОЛЬКО SMS (НЕ БОЛЬШЕ):</h3><div class="row" id="pvParts"></div>' +
+    '<div class="row" id="pvOpt"><button class="btn grow" id="pvCol"></button><button class="btn grow" id="pvZx">ZX-ВИД</button></div>' +
     '<div class="row"><button class="btn b-mag grow" id="pvCancel">ОТМЕНА</button><button class="btn b-red grow" id="pvGo">ПУСК</button></div>');
   var partsRow = d.querySelector('#pvParts');
   [1, 2, 4, 8, 16].forEach(function (n) {
@@ -765,39 +803,188 @@ function imageDialog(px, sw, sh) {
     b.onclick = function () { dlgState.parts = n; recompute(); }; partsRow.appendChild(b);
   });
   d.querySelector('#pvCol').onclick = function () { dlgState.color = !dlgState.color; recompute(); };
+  d.querySelector('#pvRas').onclick = function () { dlgState.chosen = true; if (dlgState.vec) { dlgState.vec = false; recompute(); } };
+  d.querySelector('#pvVec').onclick = function () { dlgState.chosen = true; if (!dlgState.vec) { dlgState.vec = true; recompute(); } };
   d.querySelector('#pvZx').onclick = function () { dlgState.zx = !dlgState.zx; recompute(); };
   d.querySelector('#pvCancel').onclick = closeModal;
   d.querySelector('#pvGo').onclick = function () {
     var f = dlgState.fit; if (!f) return;
     var c = DB.chats[cur], enc = codec.encodePicture(f);
-    var m = addMsg(c, { out: true, text: '[КАРТИНКА ' + f.w + 'x' + f.h + ']', status: 'ready', parts: enc.frames.length, plain: 0, kind: 1, data: bitsToB64(enc.stream), frames: enc.frames, ver: 3 });
+    var m = addMsg(c, { out: true, text: f.vector ? '[РИСУНОК]' : '[КАРТИНКА ' + f.w + 'x' + f.h + ']', status: 'ready', parts: enc.frames.length, plain: 0, kind: 1, data: bitsToB64(enc.stream), frames: enc.frames, ver: 3 });
     picCache[m.id] = { type: 1, picture: f.preview };
     closeModal(); renderMsgs();
     report('0 OK, 0:1 — НАЖМИ «ОТПРАВИТЬ» В СООБЩЕНИЯХ');
     sendFrames(c.phone, enc.frames);
   };
+  function key(vec) { return vec ? dlgState.parts + '/v' : dlgState.parts + '/r/' + dlgState.color; }
+  function pct(v) { return Math.max(0, Math.min(100, Math.round(v * 100))) + '%'; }
+  function labels() {
+    var r = cache[key(false)], v = cache[key(true)];
+    var sr = r && r.fit ? r.sim : null, sv = v && v.fit ? v.sim : null;
+    var vb = sr !== null && sv !== null && sv > sr + 0.02, rb = sr !== null && sv !== null && sr > sv + 0.02;
+    var rb_ = d.querySelector('#pvRas'), vb_ = d.querySelector('#pvVec');
+    // две строки: название и сходство (★ — лучший), чтобы звёздочка не переносилась отдельно
+    rb_.innerHTML = 'СЖАТОЕ<br>' + (sr !== null ? pct(sr) : '...') + (rb ? ' ★' : '');
+    vb_.innerHTML = 'ВЕКТОР<br>' + (sv !== null ? pct(sv) : v ? 'НЕ ВЛЕЗ' : '...') + (vb ? ' ★' : '');
+    rb_.className = 'btn grow ' + (!dlgState.vec ? 'b-sel' : 'b-black');
+    vb_.className = 'btn grow ' + (dlgState.vec ? 'b-sel' : 'b-black');
+    return vb;
+  }
+  function compute(vec) {
+    var k = key(vec);
+    if (!cache[k]) {
+      var f = vec ? ZX.Vector.fit(px, sw, sh, dlgState.parts) : ZX.fitImage(px, sw, sh, dlgState.parts, dlgState.color);
+      cache[k] = { fit: f, sim: f ? ZX.Vector.ssim(px, sw, sh, f.preview.argb, f.preview.w, f.preview.h) : -1 };
+    }
+    return cache[k];
+  }
   function recompute() {
     Array.prototype.forEach.call(partsRow.children, function (b) { b.className = 'btn grow ' + (+b.textContent === dlgState.parts ? 'b-sel' : 'b-black'); });
     var cb = d.querySelector('#pvCol'); cb.textContent = dlgState.color ? 'ЦВЕТ' : 'Ч-Б'; cb.className = 'btn grow ' + (dlgState.color ? 'b-sel' : 'b-black');
     d.querySelector('#pvZx').className = 'btn grow ' + (dlgState.zx ? 'b-sel' : 'b-black');
+    d.querySelector('#pvOpt').style.display = dlgState.vec ? 'none' : '';
+    labels();
     var go = d.querySelector('#pvGo'); go.disabled = true;
-    d.querySelector('#pvI').textContent = 'LOADING... ПОДБИРАЮ РАЗМЕР И КАЧЕСТВО';
+    d.querySelector('#pvI').textContent = dlgState.vec ? 'LOADING... ПЕРЕРИСОВЫВАЮ В ВЕКТОР' : 'LOADING... ПОДБИРАЮ РАЗМЕР И КАЧЕСТВО';
     var gen = ++dlgState.gen;
     setTimeout(function () {
       if (gen !== dlgState.gen) return;
-      var f = ZX.fitImage(px, sw, sh, dlgState.parts, dlgState.color);
+      var vec = dlgState.vec, res = compute(vec), f = res.fit;
       dlgState.fit = f;
       var info = d.querySelector('#pvI'), cv = d.querySelector('#pvC');
-      if (!f) { info.textContent = 'НЕ ВЛЕЗАЕТ — ВЫБЕРИ БОЛЬШЕ SMS'; return; }
-      pictureCanvas(f.preview, dlgState.zx, cv);
-      cv.classList.toggle('pix', dlgState.zx);
-      var q = f.psnr >= 27 ? 'ХОРОШЕЕ' : f.psnr >= 22 ? 'СРЕДНЕЕ' : f.psnr >= 17 ? 'ЭСКИЗ' : 'СИЛУЭТ';
-      info.textContent = 'ТАК УВИДИТ ПОЛУЧАТЕЛЬ:\n' + f.w + 'x' + f.h + ' ТОЧЕК • ' + f.bits + ' БИТ • ' + ZX.partsFor(f.bits) + ' SMS\nКАЧЕСТВО: ' + q + ' (' + f.psnr.toFixed(1) + ' дБ)';
       info.style.whiteSpace = 'pre-wrap';
-      go.disabled = false;
+      labels();
+      if (!f) { info.textContent = 'НЕ ВЛЕЗАЕТ — ВЫБЕРИ БОЛЬШЕ SMS'; }
+      else {
+        var zxv = dlgState.zx && !vec;
+        pictureCanvas(f.preview, zxv, cv);
+        cv.classList.toggle('pix', zxv);
+        var used = ZX.partsFor(f.bits);
+        info.textContent = 'ТАК УВИДИТ ПОЛУЧАТЕЛЬ:\n' + (vec ? 'РИСУНОК: ' + f.q + ' ФИГУР' : f.w + 'x' + f.h + ' ТОЧЕК') + ' • ' + f.bits + ' БИТ • ' + used + ' SMS' +
+          (used < dlgState.parts ? ' (ХВАТИЛО ' + used + ')' : '') + '\nСХОДСТВО С ОРИГИНАЛОМ: ' + pct(res.sim);
+        go.disabled = false;
+      }
+      // второй формат — для сравнения; при первом показе выбрать лучший за человека
+      setTimeout(function () {
+        if (gen !== dlgState.gen) return;
+        compute(!vec);
+        var vecBetter = labels();
+        if (!dlgState.chosen) {
+          dlgState.chosen = true;
+          if (vecBetter !== dlgState.vec) { dlgState.vec = vecBetter; recompute(); }
+        }
+      }, 30);
     }, 30);
   }
   recompute();
+}
+// ---------------- РИС: рисунок пальцем, уходит вектором (как DrawDialog.java) ----------------
+var DRAW = { COLORS: [0x000000, 0xFFFFFF, 0xDD0000, 0x00BB00, 0x0000DD, 0xDDDD00, 0x00DDDD, 0xDD00DD], WID: [1, 3, 5], WNAMES: ['ТОНКО', 'СРЕДНЕ', 'ТОЛСТО'],
+  GW: 192, GH: 256, MAX: 16, strokes: [], cur: null, color: 0, width: 1, bg: 0xFFFFFF };
+function hex(c) { return '#' + ('00000' + c.toString(16)).slice(-6); }
+function drawDrawing() {
+  var d = ZX.Vector.newDrawing(), pal = [DRAW.bg], shape = null;
+  d.grid = 256; d.w = DRAW.GW; d.h = DRAW.GH; d.bg = 0;
+  DRAW.strokes.forEach(function (s) {
+    var rgb = DRAW.COLORS[s.color], ci = pal.indexOf(rgb);
+    if (ci < 0) { pal.push(rgb); ci = pal.length - 1; }
+    var w = DRAW.WID[s.width];
+    if (!shape || shape.color !== ci || shape.width !== w) { shape = { line: true, color: ci, width: w, paths: [] }; d.shapes.push(shape); }
+    shape.paths.push(s.simple);
+  });
+  d.palette = pal;
+  return d;
+}
+function drawFinish(s) {
+  var p = [];
+  s.pts.forEach(function (q) { p.push(q[0], q[1]); });
+  var q = p.length >= 6 ? ZX.Vector.simplify(p, 0.6) : p, o = [];
+  for (var i = 0; i < q.length; i += 2) {
+    var x = Math.floor(q[i] + 0.5), y = Math.floor(q[i + 1] + 0.5);
+    if (o.length && o[o.length - 2] === x && o[o.length - 1] === y) continue;
+    o.push(x, y);
+  }
+  s.simple = o;
+}
+function drawGeom() {
+  var cv = $('dCan'), hold = $('dHold'), r = window.devicePixelRatio || 1;
+  var sc = Math.min(hold.clientWidth / DRAW.GW, hold.clientHeight / DRAW.GH);
+  cv.style.width = DRAW.GW * sc + 'px'; cv.style.height = DRAW.GH * sc + 'px';
+  cv.width = Math.round(DRAW.GW * sc * r); cv.height = Math.round(DRAW.GH * sc * r);
+  DRAW.sc = sc * r;
+}
+function drawPaint() {
+  var cv = $('dCan'), g = cv.getContext('2d'), k = DRAW.sc;
+  g.fillStyle = hex(DRAW.bg); g.fillRect(0, 0, cv.width, cv.height);
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  DRAW.strokes.concat(DRAW.cur ? [DRAW.cur] : []).forEach(function (s) {
+    g.strokeStyle = hex(DRAW.COLORS[s.color]);
+    g.lineWidth = ZX.Vector.WIDTHS[DRAW.WID[s.width]] * DRAW.GH * k;
+    g.beginPath();
+    var pts = s.simple || [].concat.apply([], s.pts);
+    g.moveTo(pts[0] * k, pts[1] * k);
+    for (var i = 2; i < pts.length; i += 2) g.lineTo(pts[i] * k, pts[i + 1] * k);
+    if (pts.length === 2) g.lineTo(pts[0] * k + 0.01, pts[1] * k);
+    g.stroke();
+  });
+}
+function drawUpdate() {
+  drawPaint();
+  var n = DRAW.strokes.length, info = $('dInfo');
+  $('dUndo').disabled = $('dClr').disabled = !n;
+  if (!n) { info.textContent = 'РИСУЙ ПАЛЬЦЕМ. УЙДЁТ ВЕКТОРОМ: ЛИНИИ, А НЕ ТОЧКИ —\nЧЁТКО ПРИ ЛЮБОМ УВЕЛИЧЕНИИ И ДЁШЕВО'; info.style.color = 'var(--byellow)'; $('dSend').disabled = true; return; }
+  var bits = ZX.Vector.stream(drawDrawing()).n, parts = ZX.partsFor(bits), over = parts > DRAW.MAX;
+  info.textContent = (over ? 'СЛИШКОМ МНОГО: ' : '') + parts + ' SMS • ' + bits + ' БИТ • ЛИНИЙ: ' + n +
+    '\nПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА ' + Math.floor(100 * (bits - (parts - 1) * ZX.PAYLOAD_BITS) / ZX.PAYLOAD_BITS) + '%' + (over ? ' • МАКС ' + DRAW.MAX + ' SMS — ОТМЕНИ ЛИШНЕЕ' : '');
+  info.style.color = over ? 'var(--bred)' : parts <= 2 ? 'var(--bgreen)' : 'var(--byellow)';
+  $('dSend').disabled = over;
+}
+function drawChips() {
+  var row = $('dChips'); row.innerHTML = '';
+  DRAW.COLORS.forEach(function (c, i) {
+    var b = document.createElement('div'); b.className = 'chip' + (i === DRAW.color ? ' on' : ''); b.style.background = hex(c);
+    b.onclick = function () { DRAW.color = i; snd('zx_click'); drawChips(); };
+    row.appendChild(b);
+  });
+}
+function drawDialog() {
+  DRAW.strokes = []; DRAW.cur = null;
+  $('draw').classList.add('on');
+  drawGeom(); drawChips(); $('dWid').textContent = DRAW.WNAMES[DRAW.width]; drawUpdate();
+}
+(function () {
+  var cv = $('dCan');
+  function at(e) { var r = cv.getBoundingClientRect(), k = DRAW.GW / r.width; return [Math.max(0, Math.min(DRAW.GW, (e.clientX - r.left) * k)), Math.max(0, Math.min(DRAW.GH, (e.clientY - r.top) * k))]; }
+  cv.addEventListener('pointerdown', function (e) { cv.setPointerCapture(e.pointerId); DRAW.cur = { color: DRAW.color, width: DRAW.width, pts: [at(e)] }; drawPaint(); });
+  cv.addEventListener('pointermove', function (e) {
+    if (!DRAW.cur) return;
+    (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).forEach(function (ev) { DRAW.cur.pts.push(at(ev)); });
+    drawPaint();
+  });
+  function up() { if (!DRAW.cur) return; drawFinish(DRAW.cur); DRAW.strokes.push(DRAW.cur); DRAW.cur = null; drawUpdate(); }
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', function () { DRAW.cur = null; drawPaint(); });
+  $('dWid').onclick = function () { DRAW.width = (DRAW.width + 1) % 3; this.textContent = DRAW.WNAMES[DRAW.width]; };
+  $('dBg').onclick = function () { var i = DRAW.COLORS.indexOf(DRAW.bg); DRAW.bg = DRAW.COLORS[(i + 1) % DRAW.COLORS.length]; drawUpdate(); };
+  $('dUndo').onclick = function () { DRAW.strokes.pop(); drawUpdate(); };
+  $('dClr').onclick = function () { if (confirm('Стереть весь рисунок?')) { DRAW.strokes = []; drawUpdate(); } };
+  $('dClose').onclick = function () { if (!DRAW.strokes.length || confirm('Закрыть без отправки? Рисунок пропадёт.')) $('draw').classList.remove('on'); };
+  $('dSend').onclick = function () {
+    var st = ZX.Vector.stream(drawDrawing()), c = DB.chats[cur];
+    var enc = ZX.pack(st.bits(), st.n);
+    addMsg(c, { out: true, text: '[РИСУНОК]', status: 'ready', parts: enc.frames.length, plain: 0, kind: 1, data: bitsToB64(enc.stream), frames: enc.frames, ver: 3 });
+    $('draw').classList.remove('on'); renderMsgs();
+    report('0 OK, 0:1 — НАЖМИ «ОТПРАВИТЬ» В СООБЩЕНИЯХ');
+    sendFrames(c.phone, enc.frames);
+  };
+  window.addEventListener('resize', function () { if ($('draw').classList.contains('on')) { drawGeom(); drawPaint(); } });
+})();
+
+/** Вектор для просмотра перерисовывается крупно — линии остаются чёткими. */
+function bigPicture(m, p) {
+  if (!p.vector) return p;
+  var r = contentOf(m);
+  return r && r.drawing ? ZX.Vector.render(r.drawing, 720) : p;
 }
 function viewer(p, parts) {
   var zx = false;
@@ -805,7 +992,7 @@ function viewer(p, parts) {
     var cv = pictureCanvas(p, zx, $('vcan'));
     cv.classList.toggle('pix', zx);
     $('vMode').textContent = zx ? 'ОБЫЧНЫЙ' : 'ZX-ЭКРАН';
-    $('vcap').textContent = p.w + 'x' + p.h + ' ТОЧЕК • ' + parts + ' SMS' + (zx ? ' • 2 ЦВЕТА НА КЛЕТКУ 8x8' : '');
+    $('vcap').textContent = (p.vector ? 'РИСУНОК (ВЕКТОР)' : p.w + 'x' + p.h + ' ТОЧЕК') + ' • ' + parts + ' SMS' + (zx ? ' • 2 ЦВЕТА НА КЛЕТКУ 8x8' : '');
   }
   $('vMode').onclick = $('vcan').onclick = function () { zx = !zx; draw(); };
   $('vClose').onclick = function () { $('viewer').classList.remove('on'); };
@@ -1122,12 +1309,35 @@ $('bMic').onclick = function () {
   Codec2.load().catch(function () {});
 };
 
+// ---------------- НЕДОСОБРАННЫЕ СООБЩЕНИЯ ----------------
+var FRAG_TTL = 2 * 864e5; // двое суток от последней части: отправитель мог удалить сообщение, остальное не придёт
+function dropStaleFrags(c) {
+  Object.keys(c.frags || {}).forEach(function (k) { if (Date.now() - c.frags[k].ts > FRAG_TTL) delete c.frags[k]; });
+}
+function pendingDialog(c) {
+  var keys = Object.keys(c.frags || {});
+  var d = modal('<h3>ПРИШЛО НЕ ЦЕЛИКОМ</h3><div class="txt">' + keys.map(function (k) {
+    var g = c.frags[k];
+    return '• ' + Object.keys(g.parts).length + ' из ' + g.total + ' частей, последняя — ' + time(g.ts);
+  }).join('\n') + '\n\nОстальные части ещё могут прийти: SMS иногда задерживаются. Если отправитель удалил сообщение, они не придут — ' +
+    'такие части сами исчезнут через 2 суток после последней.</div>' +
+    '<button class="btn b-green" id="pdWait" style="margin-top:10px">ЖДАТЬ</button>' +
+    '<button class="btn b-red" id="pdDrop" style="margin-top:10px">ОТБРОСИТЬ</button>');
+  d.querySelector('#pdWait').onclick = closeModal;
+  d.querySelector('#pdDrop').onclick = function () { c.frags = {}; save(); closeModal(); renderMsgs(); toast('0 OK — НЕДОСОБРАННОЕ ОТБРОШЕНО'); };
+}
+
 // ---------------- ЗВУКИ ----------------
 // Синтезированы tools/gen_sounds.py (в iPhone-версии — звуки темы ZX). Беззвучный режим iPhone глушит их сам.
-var SND_NAMES = { n_zx_beeper: 'ZX: БИПЕР', n_zx_tape: 'ZX: ЗАГРУЗКА С ЛЕНТЫ', n_lcd_trill: 'ЖК: ПИЛИКАЛКА', n_lcd_double: 'ЖК: ДВОЙНОЙ ПИСК',
-  n_term_modem: 'ТЕРМИНАЛ: МОДЕМ', n_term_bell: 'ТЕРМИНАЛ: ЗВОНОК BEL', n_mod_drop: 'СОВРЕМЕННАЯ: КАПЛЯ', n_mod_chime: 'СОВРЕМЕННАЯ: КОЛОКОЛЬЧИК' };
+var SND_NAMES = { n_zx: 'ZX SPECTRUM', n_lcd: 'ЖК-ЭКРАН', n_pip: 'PIPBOY', n_mod: 'MODERN', n_tg: 'TELEGRAM' };
+// в 3.5 звуки назывались иначе (n_zx_beeper, n_term_bell...) — перевести выбор на новые имена
+function sndRecvKey() {
+  var v = DB.prefs.sndRecv;
+  if (v && v !== 'custom' && !SND_NAMES[v]) v = DB.prefs.sndRecv = /^n_zx/.test(v) ? 'n_zx' : /^n_lcd/.test(v) ? 'n_lcd' : /^n_term/.test(v) ? 'n_pip' : /^n_mod/.test(v) ? 'n_mod' : 'n_zx';
+  return v === 'custom' && !DB.prefs.sndCustom ? 'n_zx' : v || 'n_zx';
+}
 var SND = { ctx: null, buf: {} };
-function sndName(k) { return k === 'custom' ? 'СВОЙ ФАЙЛ' : SND_NAMES[k] || SND_NAMES.n_zx_beeper; }
+function sndName(k) { return k === 'custom' ? 'СВОЙ ФАЙЛ' : SND_NAMES[k] || SND_NAMES.n_zx; }
 function sndCtx() {
   if (!SND.ctx) { var A = window.AudioContext || window.webkitAudioContext; if (!A) return null; SND.ctx = new A(); }
   if (SND.ctx.state === 'suspended') SND.ctx.resume();
@@ -1151,10 +1361,10 @@ function snd(name, force) {
     if (b.duration > 10) s.stop(ctx.currentTime + 10);
   }).catch(function () {});
 }
-function sndNotify() { snd(DB.prefs.sndRecv === 'custom' && !DB.prefs.sndCustom ? 'n_zx_beeper' : (DB.prefs.sndRecv || 'n_zx_beeper')); }
+function sndNotify() { snd(sndRecvKey()); }
 document.addEventListener('pointerdown', function (e) { if (e.target.closest && e.target.closest('button.btn:not(:disabled), .item')) snd('zx_click'); }, true);
 function sndDialog() {
-  var keys = Object.keys(SND_NAMES).concat(['custom']), curK = DB.prefs.sndRecv || 'n_zx_beeper';
+  var keys = Object.keys(SND_NAMES).concat(['custom']), curK = sndRecvKey();
   var d = modal('<h3>ЗВУК ПРИЁМА</h3>' + keys.map(function (k) {
     return '<div class="item" data-k="' + k + '"' + (k === curK ? ' style="color:var(--byellow)"' : '') + '>' + (k === curK ? '▶ ' : '') +
       (k === 'custom' ? (DB.prefs.sndCustom ? 'СВОЙ ФАЙЛ (ЗАГРУЖЕН)' : 'СВОЙ ФАЙЛ...') : SND_NAMES[k]) + '</div>';
@@ -1193,7 +1403,7 @@ $('bMenu').onclick = function () {
     '<div class="item" data-a="auto">АВТОПРИЁМ НА IPHONE</div>' +
     '<div class="item" data-a="plain">ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: ' + (DB.prefs.autoPlain === false ? 'ВЫКЛ' : 'ВКЛ') + '</div>' +
     '<div class="item" data-a="snd">ЗВУКИ: ' + (DB.prefs.snd === false ? 'ВЫКЛ' : 'ВКЛ') + '</div>' +
-    '<div class="item" data-a="sndr">ЗВУК ПРИЁМА: ' + sndName(DB.prefs.sndRecv) + '</div>' +
+    '<div class="item" data-a="sndr">ЗВУК ПРИЁМА: ' + sndName(sndRecvKey()) + '</div>' +
     '<div class="item" data-a="font">ШРИФТ СООБЩЕНИЙ: ' + (DB.prefs.pixel ? 'ZX (ПИКСЕЛЬ)' : 'ОБЫЧНЫЙ') + '</div>' +
     '<div class="item" data-a="test">ТЕСТ СЖАТИЯ</div>' +
     '<div class="item" data-a="update">ПРОВЕРИТЬ ОБНОВЛЕНИЕ</div>' +
@@ -1237,7 +1447,8 @@ function donateDialog() {
 function aboutDialog() {
   var d = modal('<div class="txt">Кириллическая SMS вмещает всего 70 символов (UCS-2), латинская — 160 (GSM-7).\n\n' +
     'ZX-SMS сжимает текст арифметическим кодером с моделью русского языка (~3 бита на букву вместо 16) и упаковывает биты в 158 латинских символов + метка «ZX». ' +
-    'В одной SMS — 300–360 русских букв.\n\nКАРТИНКИ: кнопка IMG. Автоуменьшатор подбирает размер и качество под 1, 2, 4 или 8 SMS.\n\n' +
+    'В одной SMS — 300–360 русских букв.\n\nКАРТИНКИ: IMG → ЗАГР. Два формата: СЖАТОЕ (для фото) и ВЕКТОР (рисунки, схемы, логотипы — чётче и дешевле); ★ — что лучше для этой картинки.\n\n' +
+    'РИСУНОК: IMG → РИС — рисуй пальцем, уходят линии, а не точки: схема «как пройти» — 1–2 SMS.\n\n' +
     'НА IPHONE: система не даёт приложениям отправлять и читать SMS сами. Поэтому ZX-SMS готовит текст и открывает «Сообщения» — нажми «Отправить». ' +
     'Принятую SMS скопируй и нажми ПРИЁМ (или настрой автоприём через «Команды»).\n\n' +
     'ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: если обычных SMS выходит не больше, чем ZX (бывает с короткой латиницей), уйдёт обычная — её прочтёт любой телефон. Выключается в МЕНЮ.\n\n' +
@@ -1261,10 +1472,24 @@ function autoDialog() {
   d.querySelector('#auCopy').onclick = function () { copy(url + '#in='); };
   d.querySelector('#auOk').onclick = closeModal;
 }
+/** a новее b? Сравнение по числам: 3.10 новее 3.9. */
+function newer(a, b) {
+  var x = String(a).split('.'), y = String(b).split('.');
+  for (var i = 0; i < Math.max(x.length, y.length); i++) {
+    var p = parseInt(x[i] || '0', 10), q = parseInt(y[i] || '0', 10);
+    if (p !== q) return p > q;
+  }
+  return false;
+}
 function checkUpdate(manual) {
   fetch('../version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
     var remote = v.webVersion || '';
-    if (remote && remote !== APP_VERSION) {
+    // только если на сайте версия НОВЕЕ, и не больше одного раза за сеанс — иначе при неполной выкладке
+    // (страница новее version.json или наоборот) приложение перезагружалось бы по кругу
+    var tried = false;
+    try { tried = sessionStorage.getItem('zxsms.upd') === remote; } catch (e) {}
+    if (remote && newer(remote, APP_VERSION) && !tried) {
+      try { sessionStorage.setItem('zxsms.upd', remote); } catch (e) {}
       toast('ОБНОВЛЯЮ ДО ' + remote + '...');
       if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('update');
       setTimeout(function () { location.reload(); }, 1500);

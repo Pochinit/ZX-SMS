@@ -81,7 +81,9 @@ android/        приложение для Android: Java, без Gradle и бе
   src/…/ZxWave.java     вейвлет-кодек картинок                       │ без Android —
   src/…/ZxImage.java    DCT-кодек и подбор размера картинки          │ тестируется на JVM
   src/…/ZxVoice.java    контейнер голоса Codec2                      │
-  src/…/ZxMath.java     разбор и вёрстка формул                      ┘
+  src/…/ZxMath.java     разбор и вёрстка формул                      │
+  src/…/ZxVector.java   векторные рисунки: формат, растеризатор,     │
+                        перерисовка картинки в фигуры                ┘
   src/…/Snd.java        звуки интерфейса и оповещения
   assets/               корпуса для моделей, шрифт, звуки (snd/), тексты лицензий
   lib/                  собранный Codec2 (libzxc2.so) для arm64, armv7, x86_64

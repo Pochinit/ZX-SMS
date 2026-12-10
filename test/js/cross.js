@@ -40,9 +40,9 @@ function fingerprint(ct) {
   const P = 0x100000001b3n;
   const M = (1n << 64n) - 1n;
   let h = 0xcbf29ce484222325n;
-  if (ct.type === ZX.TYPE_IMAGE) {
+  if (ct.type === ZX.TYPE_IMAGE || ct.type === ZX.TYPE_VECTOR) {
     for (const px of ct.picture.argb) h = ((h ^ BigInt(px >>> 0)) * P) & M;
-    return 'image:' + ct.picture.w + 'x' + ct.picture.h + ':' + h.toString(16);
+    return (ct.type === ZX.TYPE_VECTOR ? 'vector:' : 'image:') + ct.picture.w + 'x' + ct.picture.h + ':' + h.toString(16);
   }
   for (const fr of ct.voice.frames) for (const x of fr) h = ((h ^ BigInt(x & 0xFF)) * P) & M;
   return 'voice:' + ct.voice.mode + ':' + ct.voice.frames.length + ':' + h.toString(16);
@@ -50,7 +50,7 @@ function fingerprint(ct) {
 
 function result(type, ct) {
   if (type === 'beacon') return ct.platform + ':' + ct.text;
-  if (type === 'image' || type === 'voice') return fingerprint(ct);
+  if (type === 'image' || type === 'vector' || type === 'voice') return fingerprint(ct);
   return ct.text;
 }
 
@@ -85,6 +85,10 @@ function encodeSame(type, expected, ct) {
     }
     case 'image': return codec.encodePicture(ZX.fitImage(testImage(), 160, 120, 2, true));
     case 'voice': return codec.encodeVoice(ct.voice);
+    case 'vector': { // тот же рисунок, закодированный в JS (растеризатор и кодер фигур — бит в бит)
+      const st = ZX.Vector.stream(ct.drawing);
+      return ZX.pack(st.bits(), st.n);
+    }
     default: throw new Error('неизвестный тип ' + type);
   }
 }

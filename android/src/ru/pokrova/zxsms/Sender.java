@@ -122,7 +122,8 @@ public final class Sender {
 
     public static long sendPicture(Context c, String k, String phone, ZxImage.Fit f) {
         ZxCodec.Encoded e = Zx.codec(c).pack(f.stream);
-        long id = Db.get(c).insertMsg(k, true, "[КАРТИНКА " + f.w + "x" + f.h + "]", System.currentTimeMillis(),
+        String label = f.preview != null && f.preview.vector ? "[РИСУНОК]" : "[КАРТИНКА " + f.w + "x" + f.h + "]";
+        long id = Db.get(c).insertMsg(k, true, label, System.currentTimeMillis(),
                 Db.ST_SENDING, e.frames.size(), 0, Db.KIND_IMAGE, "3:" + ZxCodec.bitsToString(e.stream));
         return queue(c, id, phone, e);
     }
