@@ -22,13 +22,17 @@ import java.util.Locale;
 public final class Notifier {
     private Notifier() {}
 
-    public static final String CH_MSGS = "msgs", CH_PLAY = "play";
+    /** msgs2 — беззвучный канал: звук оповещения играет само приложение (см. Snd). Старый канал msgs удаляется. */
+    public static final String CH_MSGS = "msgs2", CH_PLAY = "play";
 
     static NotificationManager nm(Context c) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null && Build.VERSION.SDK_INT >= 26) {
+            if (nm.getNotificationChannel("msgs") != null) nm.deleteNotificationChannel("msgs");
             NotificationChannel ch = new NotificationChannel(CH_MSGS, "Сообщения ZX-SMS", NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("Новые ZX-сообщения: текст, картинки, формулы, голос");
+            ch.setDescription("Новые ZX-сообщения: текст, картинки, формулы, голос. Звук выбирается в приложении: МЕНЮ → ЗВУКИ");
+            ch.setSound(null, null);
+            ch.enableVibration(true);
             nm.createNotificationChannel(ch);
             NotificationChannel pl = new NotificationChannel(CH_PLAY, "Воспроизведение голосовых", NotificationManager.IMPORTANCE_LOW);
             nm.createNotificationChannel(pl);
@@ -42,6 +46,10 @@ public final class Notifier {
 
     /** Показать уведомление о входящем сообщении m в чате k. */
     public static void message(Context c, String k, String title, Db.Msg m) {
+        if (k.equals(ChatActivity.openChat)) { // чат открыт — сообщение и так на экране, хватит короткого звука
+            Snd.ui(c, Snd.RECV);
+            return;
+        }
         NotificationManager nm = nm(c);
         if (nm == null) return;
         int nid = idFor(k);
@@ -59,7 +67,7 @@ public final class Notifier {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setWhen(m.ts)
                 .setShowWhen(true);
-        if (Build.VERSION.SDK_INT < 26) b.setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
+        if (Build.VERSION.SDK_INT < 26) b.setDefaults(Notification.DEFAULT_VIBRATE | Notification.DEFAULT_LIGHTS).setPriority(Notification.PRIORITY_HIGH);
 
         // миниатюры
         Bitmap big = null;
@@ -93,6 +101,7 @@ public final class Notifier {
 
         try {
             nm.notify(nid, b.build());
+            Snd.notifyMessage(c);
         } catch (SecurityException ignored) {
             // нет разрешения на уведомления
         }
@@ -155,6 +164,7 @@ public final class Notifier {
                 .setContentText("ZX-SMS не умеет MMS — откройте другое SMS-приложение").setColor(Zx.RED).setAutoCancel(true);
         try {
             nm.notify(77, b.build());
+            Snd.notifyMessage(c);
         } catch (SecurityException ignored) {
         }
     }

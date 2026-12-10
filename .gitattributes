@@ -13,3 +13,4 @@ web/app/formulas.txt        -text
 *.wasm  binary
 *.gz    binary
 *.jks   binary
+*.wav   binary

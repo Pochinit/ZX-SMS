@@ -60,6 +60,9 @@ public class ZxInput extends EditText {
     protected void onTextChanged(CharSequence text, int start, int before, int after) {
         super.onTextChanged(text, start, before, after);
         restart();
+        // щелчок клавиши — только на набор и стирание по букве, не на вставку и не на очистку после отправки
+        boolean typed = (before == 0 && after > 0 && after <= 2) || (after == 0 && before > 0 && before <= 2);
+        if (typed && isAttachedToWindow()) Snd.ui(getContext(), Snd.KEY);
     }
 
     @Override

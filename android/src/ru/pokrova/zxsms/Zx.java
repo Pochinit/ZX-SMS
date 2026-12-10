@@ -116,6 +116,7 @@ public final class Zx {
     @SuppressWarnings("deprecation")
     public static void window(android.app.Activity a) {
         applyTheme(a);
+        Snd.prepare(a);
         android.view.Window w = a.getWindow();
         w.setStatusBarColor(BLACK);
         w.setNavigationBarColor(BLACK);
@@ -283,6 +284,7 @@ public final class Zx {
                 case android.view.MotionEvent.ACTION_DOWN:
                     b.setTextColor(bgC);
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    Snd.ui(c, Snd.CLICK);
                     break;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:

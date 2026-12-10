@@ -1,6 +1,6 @@
 #!/bin/bash
 # Сборка ZX-SMS без Gradle. Нужны: JDK 17+, Android build-tools 35, platform android-34.
-# Использование: SDK=/путь/к/android-sdk ./android/build.sh  (из корня репозитория)
+# Использование: SDK=/путь/к/sdk ./build.sh
 # Подпись: KS=ключ.jks KS_PASS=пароль (по умолчанию zxsms-release.jks и keystore-password.txt).
 # Если ключа нет — создаётся свой debug-ключ: такая сборка работает, но не встанет поверх официальной.
 set -e
@@ -18,7 +18,7 @@ fi
 PASS=$KS_PASS
 rm -rf build && mkdir -p build/classes build/gen build/dex
 "$BT/aapt2" compile --dir res -o build/res.zip
-"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets build/res.zip \
+"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -0 wav build/res.zip \
     --java build/gen -o build/unsigned.apk
 javac -source 8 -target 8 -encoding UTF-8 -nowarn -Xlint:-options -bootclasspath "$JAR" -classpath "$BT/core-lambda-stubs.jar" \
     -d build/classes $(find src build/gen -name '*.java')

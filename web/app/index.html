@@ -160,6 +160,7 @@ textarea.inp::placeholder { color:#7070FF; }
 </div>
 
 <input type="file" id="file" accept="image/*" style="display:none">
+<input type="file" id="sndFile" accept="audio/*" style="display:none">
 <div class="toast" id="toast"></div>
 
 <script src="zxcodec.js"></script>
@@ -168,7 +169,7 @@ textarea.inp::placeholder { color:#7070FF; }
 <script>
 'use strict';
 /* ZX-SMS для iPhone (и любого браузера). Приложение создал GeX, г. Севастополь, 2026. */
-var APP_VERSION = '3.4';
+var APP_VERSION = '3.5';
 var $ = function (id) { return document.getElementById(id); };
 var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -314,7 +315,10 @@ function time(ts) {
 var toastT;
 function toast(s) { var t = $('toast'); t.textContent = s; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(function () { t.style.display = 'none'; }, 2600); }
 var repT;
-function report(s) { var r = $('report'); r.textContent = s; r.style.display = 'block'; clearTimeout(repT); repT = setTimeout(function () { r.style.display = 'none'; }, 2600); }
+function report(s) {
+  if (s.indexOf('0 OK, 0:1') === 0) snd('zx_send');
+  else if (/^[1-9A-Z] [A-Z]/.test(s)) snd('zx_error'); // коды ошибок Spectrum: «B Integer out of range»
+  var r = $('report'); r.textContent = s; r.style.display = 'block'; clearTimeout(repT); repT = setTimeout(function () { r.style.display = 'none'; }, 2600); }
 function show(id) {
   ['s-list', 's-chat', 's-book'].forEach(function (s) { $(s).classList.toggle('on', s === id); });
 }
@@ -483,7 +487,7 @@ function renderMsgs() {
     }
     var meta = document.createElement('div'); meta.className = 'meta';
     var saved = m.plain > m.parts ? ' • ЭКОНОМИЯ ' + (m.plain - m.parts) : '';
-    meta.textContent = time(m.ts) + ' • ' + m.parts + ' SMS' + extra + saved + (st ? '\n' + st : '');
+    meta.textContent = time(m.ts) + ' • ' + m.parts + (m.sms ? ' ОБЫЧНОЙ SMS' : ' SMS') + extra + saved + (st ? '\n' + st : '');
     b.appendChild(meta);
     var timer = null;
     b.addEventListener('touchstart', function () { timer = setTimeout(function () { msgMenu(m); }, 600); }, { passive: true });
@@ -538,6 +542,44 @@ function updateStats() {
     t.length + ' СИМВ • ' + bits + ' БИТ • ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА ' + fill + '%';
   s.style.color = tooLong ? 'var(--bred)' : (parts < plain ? 'var(--bgreen)' : 'var(--byellow)');
   $('bSend').disabled = tooLong;
+  var auto = tooLong ? 0 : plainIfCheaper(t.trim(), parts);
+  if (auto) {
+    s.textContent = 'УЙДЁТ ОБЫЧНОЙ SMS: ' + auto + ' (ZX: ' + parts + ') — НЕ ДОРОЖЕ\nЕЁ ПРОЧТЁТ ЛЮБОЙ ТЕЛЕФОН';
+    s.style.color = 'var(--bcyan)';
+  }
+}
+
+/**
+ * Обычная SMS отдельными сообщениями «1/3 …»: каждая — ровно одна SMS (без склейки, не станет MMS).
+ * Повторяет Sender.splitPlain из Android-версии.
+ */
+function splitPlain(t) {
+  if (ZX.plainSmsCount(t) <= 1) return [t];
+  var n = ZX.plainSmsCount(t), out = [];
+  for (var attempt = 0; attempt < 4; attempt++) {
+    out = [];
+    var pos = 0, idx = 1;
+    while (pos < t.length) {
+      var pre = idx + '/' + n + ' ', lo = pos + 1, hi = t.length;
+      while (lo < hi) { // самый длинный кусок, который ещё влезает в одну SMS
+        var mid = Math.ceil((lo + hi) / 2);
+        if (ZX.plainSmsCount(pre + t.slice(pos, mid)) <= 1) lo = mid; else hi = mid - 1;
+      }
+      var end = lo;
+      if (end < t.length) { var sp = t.lastIndexOf(' ', end); if (sp > pos + (end - pos) / 2) end = sp + 1; }
+      out.push(pre + t.slice(pos, end).trim());
+      pos = end; idx++;
+    }
+    if (out.length === n) break;
+    n = out.length;
+  }
+  return out.map(function (x, i) { return (i + 1) + '/' + out.length + ' ' + x.slice(x.indexOf(' ') + 1); });
+}
+/** Сколько обычных SMS уйдёт вместо ZX, если так не дороже (0 — через ZX). При равенстве — обычной: её прочитает любой телефон. */
+function plainIfCheaper(t, zxParts) {
+  if (DB.prefs.autoPlain === false || !t) return 0;
+  var n = splitPlain(t).length;
+  return n <= zxParts ? n : 0;
 }
 
 /** Открыть «Сообщения» с готовым текстом. На iPhone — «&body=», на Android — «?body=». */
@@ -596,6 +638,14 @@ $('bSend').onclick = function () {
   var t = $('inp').value.trim(); if (!t || !codec) return;
   var c = DB.chats[cur], enc;
   try { enc = codec.encodeText(t); } catch (e) { report('B Integer out of range: ' + e.message); return; }
+  if (plainIfCheaper(t, enc.frames.length)) { // обычной SMS — так не дороже
+    var parts = splitPlain(t);
+    addMsg(c, { out: true, text: t, status: 'ready', parts: parts.length, plain: parts.length, kind: 0, sms: true });
+    $('inp').value = ''; $('inp').style.height = 'auto'; updateStats(); renderMsgs();
+    report('0 OK, 0:1 — ОБЫЧНОЙ SMS: ТАК ДЕШЕВЛЕ');
+    sendFrames(c.phone, parts);
+    return;
+  }
   addMsg(c, { out: true, text: ZX.normalize(t), status: 'ready', parts: enc.frames.length, plain: ZX.plainSmsCount(t), kind: 0, frames: enc.frames });
   $('inp').value = ''; $('inp').style.height = 'auto'; updateStats(); renderMsgs();
   report('0 OK, 0:1 — НАЖМИ «ОТПРАВИТЬ» В СООБЩЕНИЯХ');
@@ -639,6 +689,7 @@ function receive(text, chatKey) {
   // старые недособранные части (старше 3 суток) — выбросить
   Object.keys(c.frags || {}).forEach(function (k) { if (Date.now() - c.frags[k].ts > 3 * 864e5) delete c.frags[k]; });
   save();
+  if (done) sndNotify(); else if (partial) snd('zx_recv');
   toast(done ? '0 OK: ПРИНЯТО СООБЩЕНИЙ: ' + done + (partial ? ' • ЧАСТЕЙ В ОЖИДАНИИ: ' + partial : '') : 'ПРИНЯТО ЧАСТЕЙ: ' + partial + ' — ЖДУ ОСТАЛЬНЫЕ');
   return done + partial;
 }
@@ -1071,10 +1122,78 @@ $('bMic').onclick = function () {
   Codec2.load().catch(function () {});
 };
 
+// ---------------- ЗВУКИ ----------------
+// Синтезированы tools/gen_sounds.py (в iPhone-версии — звуки темы ZX). Беззвучный режим iPhone глушит их сам.
+var SND_NAMES = { n_zx_beeper: 'ZX: БИПЕР', n_zx_tape: 'ZX: ЗАГРУЗКА С ЛЕНТЫ', n_lcd_trill: 'ЖК: ПИЛИКАЛКА', n_lcd_double: 'ЖК: ДВОЙНОЙ ПИСК',
+  n_term_modem: 'ТЕРМИНАЛ: МОДЕМ', n_term_bell: 'ТЕРМИНАЛ: ЗВОНОК BEL', n_mod_drop: 'СОВРЕМЕННАЯ: КАПЛЯ', n_mod_chime: 'СОВРЕМЕННАЯ: КОЛОКОЛЬЧИК' };
+var SND = { ctx: null, buf: {} };
+function sndName(k) { return k === 'custom' ? 'СВОЙ ФАЙЛ' : SND_NAMES[k] || SND_NAMES.n_zx_beeper; }
+function sndCtx() {
+  if (!SND.ctx) { var A = window.AudioContext || window.webkitAudioContext; if (!A) return null; SND.ctx = new A(); }
+  if (SND.ctx.state === 'suspended') SND.ctx.resume();
+  return SND.ctx;
+}
+function sndLoad(name) {
+  if (SND.buf[name]) return SND.buf[name];
+  var ctx = sndCtx(); if (!ctx) return Promise.reject();
+  var src = name === 'custom' ? DB.prefs.sndCustom : 'snd/' + name + '.wav';
+  if (!src) return Promise.reject();
+  return (SND.buf[name] = fetch(src).then(function (r) { return r.arrayBuffer(); })
+    .then(function (a) { return new Promise(function (res, rej) { ctx.decodeAudioData(a, res, rej); }); })
+    .catch(function (e) { delete SND.buf[name]; throw e; }));
+}
+/** Проиграть звук; force — даже если звуки выключены (прослушивание в меню). */
+function snd(name, force) {
+  if (DB.prefs.snd === false && !force) return;
+  var ctx = sndCtx(); if (!ctx) return;
+  sndLoad(name).then(function (b) {
+    var s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(0);
+    if (b.duration > 10) s.stop(ctx.currentTime + 10);
+  }).catch(function () {});
+}
+function sndNotify() { snd(DB.prefs.sndRecv === 'custom' && !DB.prefs.sndCustom ? 'n_zx_beeper' : (DB.prefs.sndRecv || 'n_zx_beeper')); }
+document.addEventListener('pointerdown', function (e) { if (e.target.closest && e.target.closest('button.btn:not(:disabled), .item')) snd('zx_click'); }, true);
+function sndDialog() {
+  var keys = Object.keys(SND_NAMES).concat(['custom']), curK = DB.prefs.sndRecv || 'n_zx_beeper';
+  var d = modal('<h3>ЗВУК ПРИЁМА</h3>' + keys.map(function (k) {
+    return '<div class="item" data-k="' + k + '"' + (k === curK ? ' style="color:var(--byellow)"' : '') + '>' + (k === curK ? '▶ ' : '') +
+      (k === 'custom' ? (DB.prefs.sndCustom ? 'СВОЙ ФАЙЛ (ЗАГРУЖЕН)' : 'СВОЙ ФАЙЛ...') : SND_NAMES[k]) + '</div>';
+  }).join('') + (DB.prefs.sndCustom ? '<button class="btn b-white" id="sdNew" style="margin-top:10px">ДРУГОЙ ФАЙЛ</button>' : '') +
+    '<button class="btn b-green" id="sdOk" style="margin-top:10px">ГОТОВО</button>');
+  Array.prototype.forEach.call(d.querySelectorAll('.item'), function (it) {
+    it.onclick = function () {
+      var k = it.getAttribute('data-k');
+      if (k === 'custom' && !DB.prefs.sndCustom) { $('sndFile').value = ''; $('sndFile').click(); return; }
+      DB.prefs.sndRecv = k; save(); snd(k, true); sndDialog();
+    };
+  });
+  if (d.querySelector('#sdNew')) d.querySelector('#sdNew').onclick = function () { $('sndFile').value = ''; $('sndFile').click(); };
+  d.querySelector('#sdOk').onclick = closeModal;
+}
+$('sndFile').onchange = function () {
+  var f = this.files && this.files[0]; if (!f) return;
+  if (f.size > 512 * 1024) { toast('ФАЙЛ БОЛЬШЕ 512 КБ — ВОЗЬМИ ЗВУК ПОКОРОЧЕ'); return; }
+  var r = new FileReader();
+  r.onload = function () {
+    var ctx = sndCtx(), bytes = r.result;
+    if (!ctx) { toast('ЗВУК НЕДОСТУПЕН В ЭТОМ БРАУЗЕРЕ'); return; }
+    fetch(bytes).then(function (x) { return x.arrayBuffer(); })
+      .then(function (a) { return new Promise(function (res, rej) { ctx.decodeAudioData(a, res, rej); }); })
+      .then(function () {
+        DB.prefs.sndCustom = bytes; DB.prefs.sndRecv = 'custom'; delete SND.buf.custom; save();
+        snd('custom', true); toast('0 OK — СВОЙ ЗВУК СОХРАНЁН'); sndDialog();
+      }, function () { toast('ЭТОТ ФАЙЛ НЕ ИГРАЕТСЯ (ПОДОЙДУТ MP3, M4A, WAV)'); });
+  };
+  r.readAsDataURL(f);
+};
+
 // ---------------- МЕНЮ ----------------
 $('bMenu').onclick = function () {
   var d = modal('<h3>ZX-SMS v' + APP_VERSION + '</h3>' +
     '<div class="item" data-a="auto">АВТОПРИЁМ НА IPHONE</div>' +
+    '<div class="item" data-a="plain">ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: ' + (DB.prefs.autoPlain === false ? 'ВЫКЛ' : 'ВКЛ') + '</div>' +
+    '<div class="item" data-a="snd">ЗВУКИ: ' + (DB.prefs.snd === false ? 'ВЫКЛ' : 'ВКЛ') + '</div>' +
+    '<div class="item" data-a="sndr">ЗВУК ПРИЁМА: ' + sndName(DB.prefs.sndRecv) + '</div>' +
     '<div class="item" data-a="font">ШРИФТ СООБЩЕНИЙ: ' + (DB.prefs.pixel ? 'ZX (ПИКСЕЛЬ)' : 'ОБЫЧНЫЙ') + '</div>' +
     '<div class="item" data-a="test">ТЕСТ СЖАТИЯ</div>' +
     '<div class="item" data-a="update">ПРОВЕРИТЬ ОБНОВЛЕНИЕ</div>' +
@@ -1084,6 +1203,12 @@ $('bMenu').onclick = function () {
     it.onclick = function () {
       var a = it.getAttribute('data-a');
       if (a === 'font') { DB.prefs.pixel = !DB.prefs.pixel; save(); closeModal(); toast('0 OK, 0:1'); }
+      else if (a === 'plain') {
+        DB.prefs.autoPlain = DB.prefs.autoPlain === false; save(); closeModal(); updateStats();
+        toast(DB.prefs.autoPlain ? 'ЕСЛИ ОБЫЧНАЯ SMS НЕ ДОРОЖЕ — УЙДЁТ ОБЫЧНОЙ' : 'ТЕКСТ ВСЕГДА УХОДИТ ЧЕРЕЗ ZX');
+      }
+      else if (a === 'snd') { DB.prefs.snd = DB.prefs.snd === false; save(); closeModal(); snd('zx_send'); toast(DB.prefs.snd ? 'ЗВУКИ ВКЛЮЧЕНЫ' : 'ЗВУКИ ВЫКЛЮЧЕНЫ'); }
+      else if (a === 'sndr') sndDialog();
       else if (a === 'test') testDialog();
       else if (a === 'about') aboutDialog();
       else if (a === 'auto') autoDialog();
@@ -1115,6 +1240,8 @@ function aboutDialog() {
     'В одной SMS — 300–360 русских букв.\n\nКАРТИНКИ: кнопка IMG. Автоуменьшатор подбирает размер и качество под 1, 2, 4 или 8 SMS.\n\n' +
     'НА IPHONE: система не даёт приложениям отправлять и читать SMS сами. Поэтому ZX-SMS готовит текст и открывает «Сообщения» — нажми «Отправить». ' +
     'Принятую SMS скопируй и нажми ПРИЁМ (или настрой автоприём через «Команды»).\n\n' +
+    'ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: если обычных SMS выходит не больше, чем ZX (бывает с короткой латиницей), уйдёт обычная — её прочтёт любой телефон. Выключается в МЕНЮ.\n\n' +
+    'ЗВУКИ: МЕНЮ → ЗВУКИ и ЗВУК ПРИЁМА (встроенный или свой файл). Беззвучный режим iPhone их глушит.\n\n' +
     'Совместимо с Android-версией ZX-SMS (протокол v3, читает и v2).\n\nSMS не шифруются.\n\nГолосовой кодек — Codec2 (LGPL 2.1, David Rowe и др.).\n\nПриложение создал GeX, г. Севастополь, 2026</div><button class="btn b-green" id="aOk">OK</button>');
   d.querySelector('#aOk').onclick = closeModal;
 }

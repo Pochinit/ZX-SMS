@@ -1,10 +1,10 @@
 {
-  "versionCode": 10,
-  "versionName": "3.4.1",
-  "webVersion": "3.4",
+  "versionCode": 11,
+  "versionName": "3.5",
+  "webVersion": "3.5",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "2eb3dfdbcdb54f81d4ca31212e2f5b9d9948fcebda58f2e7102a3849cb0dcc95",
+  "sha256": "26a20c29290c227e6953fa0fdb9f02993e1e2d231c22918f528a6da5a9e4d978",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Аккуратнее: кнопки в один ряд, курсор «L» в строке, окна в стиле темы; ГДЕ — координаты без интернета; быстрые фразы"
+  "notes": "Обычной SMS, если так дешевле; звуки под каждую тему; свой звук нового сообщения"
 }

@@ -56,6 +56,8 @@ public class ChatActivity extends Activity {
     private static final int REQ_MIC = 7, REQ_PHONE = 8, REQ_GEO = 9;
 
     private String k;
+    /** Ключ чата, открытого на экране (null — ни один): входящее в него не поднимает уведомление. */
+    static volatile String openChat;
     private Db.Chat chat;
     private final List<Db.Msg> msgs = new ArrayList<>();
     private final android.util.LruCache<Long, Bitmap> fcache = new android.util.LruCache<>(40);
@@ -232,6 +234,7 @@ public class ChatActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        openChat = k;
         IntentFilter f = new IntentFilter(Zx.ACTION_UPDATE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(upd, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(upd, f);
@@ -245,6 +248,7 @@ public class ChatActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (k.equals(openChat)) openChat = null;
         try {
             unregisterReceiver(upd);
         } catch (Exception ignored) {
@@ -291,6 +295,14 @@ public class ChatActivity extends Activity {
         int plain = ZxCodec.plainSmsCount(t);
         int fill = (int) (100L * (bits - (parts - 1) * ZxCodec.PAYLOAD_BITS) / ZxCodec.PAYLOAD_BITS);
         boolean tooLong = parts > ZxCodec.MAX_PARTS;
+        int auto = tooLong ? 0 : Sender.plainIfCheaper(this, t.trim(), parts);
+        if (auto > 0) {
+            stats.setText("УЙДЁТ ОБЫЧНОЙ SMS: " + auto + " (ZX: " + parts + ") — НЕ ДОРОЖЕ\n"
+                    + "ЕЁ ПРОЧТЁТ ЛЮБОЙ ТЕЛЕФОН");
+            stats.setTextColor(Zx.B_CYAN);
+            sendBtn.setEnabled(true);
+            return;
+        }
         stats.setText((tooLong ? "СЛИШКОМ ДЛИННО! МАКС " + ZxCodec.MAX_PARTS + " SMS" : "ZX: " + parts + " SMS")
                 + "  │  ОБЫЧНАЯ: " + plain + " SMS\n"
                 + t.length() + " СИМВ • " + bits + " БИТ • ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА " + fill + "%");
@@ -496,9 +508,10 @@ public class ChatActivity extends Activity {
         String t = input.getText().toString();
         if (t.trim().isEmpty() || !canSend()) return;
         try {
-            Sender.send(this, k, chat.phone, t.trim());
+            boolean[] plain = new boolean[1];
+            Sender.sendBest(this, k, chat.phone, t.trim(), plain);
             input.setText("");
-            showReport("0 OK, 0:1");
+            showReport(plain[0] ? "0 OK, 0:1 — ОБЫЧНОЙ SMS: ТАК ДЕШЕВЛЕ" : "0 OK, 0:1");
         } catch (IllegalArgumentException e) {
             showReport("B Integer out of range: " + e.getMessage());
         }
@@ -650,6 +663,9 @@ public class ChatActivity extends Activity {
     }
 
     private void showReport(String s) {
+        if (s.startsWith("0 OK, 0:1")) Snd.ui(this, Snd.SEND);
+        else if (s.startsWith("0 OK — ПРИНЯТО")) Snd.ui(this, Snd.RECV);
+        else if (s.matches("^[1-9A-Z] [A-Z].*")) Snd.ui(this, Snd.ERROR); // коды ошибок Spectrum: «B Integer out of range»
         report.setText(s);
         report.setVisibility(View.VISIBLE);
         h.removeCallbacks(hideReport);

@@ -30,7 +30,7 @@ public class NotifReceiver extends BroadcastReceiver {
                     Db.Chat ch = db.chat(k);
                     if (t != null && t.toString().trim().length() > 0 && ch != null) {
                         String text = t.toString().trim();
-                        Sender.send(c, k, ch.phone, text);
+                        Sender.sendBest(c, k, ch.phone, text, null);
                         db.clearUnread(k);
                         SmsStore.markRead(c, k);
                         Notifier.replied(c, k, ch.title(), text);

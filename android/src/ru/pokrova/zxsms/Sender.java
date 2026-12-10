@@ -76,7 +76,38 @@ public final class Sender {
 
     // ---------------- постановка в очередь ----------------
     public static long send(Context c, String k, String phone, String text) {
+        return sendZx(c, k, phone, text, Zx.codec(c).encode(text));
+    }
+
+    /** Настройка «обычной SMS, если дешевле» (по умолчанию включена). */
+    public static boolean autoPlain(Context c) {
+        return Zx.prefs(c).getBoolean("autoPlain", true);
+    }
+
+    /**
+     * Сколько обычных SMS уйдёт вместо ZX, если так не дороже: 0 — отправлять через ZX.
+     * Сравниваем честно: обычная длинная — отдельными SMS «1/3 …» (как и ZX-кадры, без риска MMS).
+     * При равенстве выигрывает обычная — её прочитает любой телефон.
+     */
+    public static int plainIfCheaper(Context c, String text, int zxParts) {
+        if (!autoPlain(c) || text.isEmpty()) return 0;
+        int n = splitPlain(text).size();
+        return n <= zxParts ? n : 0;
+    }
+
+    /** Текст из поля ввода: ZX или обычной SMS — что дешевле. Возвращает id сообщения; plain[0] — ушло обычной. */
+    public static long sendBest(Context c, String k, String phone, String text, boolean[] plain) {
         ZxCodec.Encoded e = Zx.codec(c).encode(text);
+        boolean p = plainIfCheaper(c, text, e.frames.size()) > 0;
+        if (plain != null && plain.length > 0) plain[0] = p;
+        if (p) {
+            log(c, "обычной SMS: так не дороже, чем " + e.frames.size() + " ZX-кадр(а)");
+            return sendPlainSplit(c, k, phone, text);
+        }
+        return sendZx(c, k, phone, text, e);
+    }
+
+    private static long sendZx(Context c, String k, String phone, String text, ZxCodec.Encoded e) {
         long id = Db.get(c).insertMsg(k, true, ZxCodec.normalize(text), System.currentTimeMillis(), Db.ST_SENDING,
                 e.frames.size(), ZxCodec.plainSmsCount(text));
         return queue(c, id, phone, e);
