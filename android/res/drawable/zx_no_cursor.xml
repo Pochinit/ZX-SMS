@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Невидимый системный курсор для ZX-тем: курсор «L» рисует ZxInput, а системный остаётся включён,
+     иначе Android выключает ручку вставки и меню «Вставить» в середине текста. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <size android:width="1dp" />
+    <solid android:color="#00000000" />
+</shape>

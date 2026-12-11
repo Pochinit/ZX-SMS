@@ -36,11 +36,31 @@ public class ZxInput extends EditText {
         setZxCursor(!Zx.modern(c));
     }
 
-    /** true — курсор «L» как у Спектрума, false — системный. */
+    /**
+     * true — курсор «L» как у Спектрума, false — системный.
+     *
+     * Системный курсор не выключаем (setCursorVisible(false)): без него Android отключает ручку вставки,
+     * и «Вставить» работало только в пустом поле. Вместо этого он прозрачный, а «L» рисуем сами.
+     */
     public void setZxCursor(boolean on) {
         zx = on;
-        setCursorVisible(!on);
+        setCursorVisible(true);
+        if (on) hideSystemCursor();
         restart();
+    }
+
+    private void hideSystemCursor() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                setTextCursorDrawable(R.drawable.zx_no_cursor);
+            } else { // до Android 10 — только через поле TextView (есть во всех версиях 6–9)
+                java.lang.reflect.Field f = android.widget.TextView.class.getDeclaredField("mCursorDrawableRes");
+                f.setAccessible(true);
+                f.setInt(this, R.drawable.zx_no_cursor);
+            }
+        } catch (Throwable ignored) {
+            // не вышло — останется тонкий системный курсор рядом с «L»: некрасиво, но вставка работает
+        }
     }
 
     private void restart() {

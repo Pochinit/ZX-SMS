@@ -178,7 +178,7 @@ public final class ZxVector {
         }
     }
 
-    static int log2ceil(int k) {
+    public static int log2ceil(int k) {
         int b = 0;
         while ((1 << b) < k) b++;
         return b;
@@ -713,6 +713,76 @@ public final class ZxVector {
         return o;
     }
 
+    /**
+     * Оптимальный многоугольник с допуском eps: наименьшее число вершин, при котором каждая точка контура
+     * лежит не дальше eps от своей стороны (как первый шаг Potrace, П. Селинджер, 2003). Дуглас-Пекер этого
+     * не гарантирует и обычно ставит лишние вершины. Для каждой точки i «клином» допустимых направлений
+     * находится самая дальняя j, до которой можно провести одну сторону; дальше — прыжки на самую дальнюю,
+     * а для замкнутого контура выбирается лучшая стартовая точка.
+     */
+    static double[] optimalPolygon(double[] p, double eps, boolean closed) {
+        int n = p.length / 2;
+        if (n <= 3) return p.clone();
+        int m = closed ? 2 * n : n;
+        int[] lon = new int[m];
+        for (int i = 0; i < m; i++) {
+            double ix = p[2 * (i % n)], iy = p[2 * (i % n) + 1];
+            double lo = -Math.PI, hi = Math.PI, base = 0;
+            boolean have = false;
+            int j = i + 1, lim = Math.min(m - 1, i + n - 1);
+            lon[i] = Math.min(i + 1, m - 1);
+            for (; j <= lim; j++) {
+                double dx = p[2 * (j % n)] - ix, dy = p[2 * (j % n) + 1] - iy, r = Math.sqrt(dx * dx + dy * dy);
+                if (r <= eps) {
+                    lon[i] = j;
+                    continue;
+                }
+                double phi = Math.atan2(dy, dx);
+                if (!have) {
+                    base = phi;
+                    have = true;
+                }
+                double a = phi - base; // угол относительно первого направления, в (-π, π]
+                while (a > Math.PI) a -= 2 * Math.PI;
+                while (a <= -Math.PI) a += 2 * Math.PI;
+                if (a < lo || a > hi) break; // точку j одной стороной уже не достать
+                lon[i] = j;
+                double w = Math.asin(Math.min(1, eps / r));
+                lo = Math.max(lo, a - w);
+                hi = Math.min(hi, a + w);
+                if (lo > hi) break;
+            }
+        }
+        List<Integer> best = null;
+        int starts = closed ? n : 1;
+        for (int s0 = 0; s0 < starts; s0++) {
+            List<Integer> v = new ArrayList<>();
+            int i = s0, end = closed ? s0 + n : n - 1;
+            v.add(s0);
+            while (i < end) {
+                int nx = Math.min(lon[i], end);
+                if (nx <= i) nx = i + 1;
+                i = nx;
+                if (i < end || !closed) v.add(i % n);
+                if (best != null && v.size() >= best.size()) break;
+            }
+            if (best == null || v.size() < best.size()) best = v;
+        }
+        double[] o = new double[best.size() * 2];
+        for (int i = 0; i < best.size(); i++) {
+            o[2 * i] = p[2 * best.get(i)];
+            o[2 * i + 1] = p[2 * best.get(i) + 1];
+        }
+        return o;
+    }
+
+    /** Переключатель для сравнения в тестах: оптимальный многоугольник вместо Дугласа-Пекера. */
+    static boolean OPT = false; // замер: Potrace-многоугольник в нашем кодировании дельт проиграл Дугласу-Пекеру
+
+    private static double[] simplifyBest(double[] p, double eps, boolean closed) {
+        return OPT ? optimalPolygon(p, eps, closed) : simplify(p, eps, closed);
+    }
+
     private static void dp(double[] p, int a, int b, double eps, boolean[] keep) {
         if (b <= a + 1) return;
         double ax = p[2 * a], ay = p[2 * a + 1], bx = p[2 * b], by = p[2 * b + 1];
@@ -857,13 +927,13 @@ public final class ZxVector {
                         bestD = Math.abs(WIDTHS[q] - tw);
                         p.width = q;
                     }
-                for (double[] sk : traceSkeleton(thin(r.mask, r.bw, r.bh), r.bw, r.bh, r.x0, r.y0)) p.paths.add(simplify(sk, eps, false));
+                for (double[] sk : traceSkeleton(thin(r.mask, r.bw, r.bh), r.bw, r.bh, r.x0, r.y0)) p.paths.add(simplifyBest(sk, eps, false));
                 if (p.paths.isEmpty()) p.line = false;
             }
             if (!p.line) {
                 double[] c = new double[r.contour.length];
                 for (int q = 0; q < c.length; q++) c[q] = r.contour[q] + 0.5;
-                p.paths.add(simplify(c, eps, true));
+                p.paths.add(simplifyBest(c, eps, true));
             }
             out.add(p);
         }
@@ -904,6 +974,198 @@ public final class ZxVector {
         }
         return d;
     }
+
+    // ---------------------------------------------------------------- отбор фигур по «скорость — искажение»
+    // Вместо общего порога площади: каждая фигура получает оценку «сколько ошибки убирает» (ΔD) и «сколько стоит» (ΔR),
+    // в бюджет берутся фигуры с лучшим отношением ΔD/ΔR (жадное решение задачи о рюкзаке, лагранжев отбор).
+
+    /** Простой растеризатор для анализа (без сглаживания, в рабочем разрешении): отдаёт отрезки строк. */
+    private interface Span {
+        void fill(int y, int xa, int xb);
+    }
+
+    private static void scanPoly(double[] pts, int W, int H, Span f) {
+        int n = pts.length / 2;
+        if (n < 3) return;
+        double ymin = pts[1], ymax = pts[1];
+        for (int i = 1; i < n; i++) {
+            ymin = Math.min(ymin, pts[2 * i + 1]);
+            ymax = Math.max(ymax, pts[2 * i + 1]);
+        }
+        int y0 = Math.max(0, (int) Math.floor(ymin)), y1 = Math.min(H - 1, (int) Math.ceil(ymax));
+        double[] xs = new double[n];
+        for (int y = y0; y <= y1; y++) {
+            double py = y + 0.5;
+            int m = 0;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+                double ay = pts[2 * j + 1], by = pts[2 * i + 1];
+                if ((ay <= py && by > py) || (by <= py && ay > py))
+                    xs[m++] = pts[2 * j] + (py - ay) * (pts[2 * i] - pts[2 * j]) / (by - ay);
+            }
+            sortD(xs, m);
+            for (int i = 0; i + 1 < m; i += 2) {
+                int xa = Math.max(0, (int) Math.ceil(xs[i] - 0.5)), xb = Math.min(W - 1, (int) Math.floor(xs[i + 1] - 0.5));
+                if (xa <= xb) f.fill(y, xa, xb);
+            }
+        }
+    }
+
+    private static void scanShape(Shape sh, Drawing d, double k, int W, int H, Span f) {
+        if (!sh.line) {
+            int[] p = sh.paths.get(0);
+            double[] pts = d.smooth && p.length >= 8 ? catmull(p) : toD(p);
+            for (int i = 0; i < pts.length; i++) pts[i] *= k;
+            scanPoly(pts, W, H, f);
+            return;
+        }
+        double r = Math.max(WIDTHS[sh.width] * Math.max(d.w, d.h) * k / 2, 0.5);
+        for (int[] p : sh.paths) {
+            int n = p.length / 2;
+            for (int i = 0; i < n; i++) { // круг — 12-угольником
+                double cx = p[2 * i] * k, cy = p[2 * i + 1] * k;
+                double[] c = new double[24];
+                for (int q = 0; q < 12; q++) {
+                    c[2 * q] = cx + r * Math.cos(q * Math.PI / 6);
+                    c[2 * q + 1] = cy + r * Math.sin(q * Math.PI / 6);
+                }
+                scanPoly(c, W, H, f);
+            }
+            for (int i = 0; i + 1 < n; i++) {
+                double ax = p[2 * i] * k, ay = p[2 * i + 1] * k, bx = p[2 * i + 2] * k, by = p[2 * i + 3] * k;
+                double vx = bx - ax, vy = by - ay, len = Math.sqrt(vx * vx + vy * vy);
+                if (len == 0) continue;
+                double nx = -vy / len * r, ny = vx / len * r;
+                scanPoly(new double[]{ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny}, W, H, f);
+            }
+        }
+    }
+
+    /** Длина знакового числа в коде Эксп-Голомба (с флагом нуля) — оценка цены координаты. */
+    private static int egBits(int v) {
+        if (v == 0) return 1;
+        int m = Math.abs(v), nb = 0;
+        while ((m >> (nb + 1)) != 0) nb++;
+        return 2 + 2 * nb + 1;
+    }
+
+    private static double shapeCost(Shape sh, int cb) {
+        double b = 2 + cb + (sh.line ? 3 + egBits(sh.paths.size()) : 0);
+        int px = 0, py = 0;
+        for (int[] p : sh.paths) {
+            b += egBits(p.length / 2) + egBits(p[0] - px) + egBits(p[1] - py);
+            px = p[0];
+            py = p[1];
+            for (int i = 2; i < p.length; i++) b += egBits(p[i] - p[i - 2]);
+        }
+        return b * 0.9; // адаптивные контексты кодера обычно сжимают ещё на ~10%
+    }
+
+    private static int err3(int a, int b) {
+        int e = 0;
+        for (int s = 0; s <= 16; s += 8) {
+            int d = ((a >> s) & 255) - ((b >> s) & 255);
+            e += d * d;
+        }
+        return e;
+    }
+
+    /**
+     * Рисунок в бюджет с лагранжевым отбором фигур: польза каждой фигуры — насколько она уменьшает ошибку
+     * там, где видна в итоге (с учётом того, что под ней), цена — её биты. Две итерации: после первого отбора
+     * польза пересчитывается, потому что «то, что под фигурой», зависит от отобранных.
+     */
+    private static Drawing rdSelect(Traced t, List<Proto> ps, int[] img, int w, int h, int grid, boolean smooth, int budget) {
+        Drawing all = assemble(t, ps, w, h, grid, smooth, 0);
+        int n = all.shapes.size();
+        if (n == 0) return all;
+        int cb = log2ceil(all.palette.length);
+        double head = 2 + 2 + 2 * (6 + Integer.numberOfTrailingZeros(grid >> 6)) + 1 + 4 + 12 * all.palette.length + cb + 1;
+        double[] cost = new double[n];
+        for (int i = 0; i < n; i++) cost[i] = shapeCost(all.shapes.get(i), cb);
+        boolean[] on = new boolean[n];
+        java.util.Arrays.fill(on, true);
+        final double k = Math.min(w / (double) all.w, h / (double) all.h);
+        int[] owner = new int[w * h], under = new int[w * h];
+        for (int iter = 0; iter < 2; iter++) {
+            java.util.Arrays.fill(owner, -1);
+            for (int i = 0; i < n; i++) {
+                if (!on[i]) continue;
+                final int id = i;
+                scanShape(all.shapes.get(i), all, k, w, h, (y, xa, xb) -> {
+                    for (int x = xa; x <= xb; x++) {
+                        under[y * w + x] = owner[y * w + x];
+                        owner[y * w + x] = id;
+                    }
+                });
+            }
+            double[] gain = new double[n];
+            int bg = all.palette[all.bg];
+            for (int p = 0; p < w * h; p++) {
+                int o = owner[p];
+                if (o < 0) continue;
+                int u = under[p], uc = u < 0 ? bg : all.palette[all.shapes.get(u).color];
+                gain[o] += err3(img[p], uc) - err3(img[p], all.palette[all.shapes.get(o).color]);
+            }
+            Integer[] order = new Integer[n];
+            for (int i = 0; i < n; i++) order[i] = i;
+            final double[] g = gain;
+            java.util.Arrays.sort(order, (a, b) -> Double.compare(g[b] / cost[b], g[a] / cost[a]));
+            boolean[] next = new boolean[n];
+            double used = head;
+            for (int i : order) {
+                if (g[i] <= 0 || (iter > 0 && !on[i])) continue; // во втором проходе — только из уже отобранных и с пользой
+                if (used + cost[i] > budget) continue;
+                used += cost[i];
+                next[i] = true;
+            }
+            if (iter == 0) on = next;
+            else {
+                // добрать из невошедших, что ещё влезает (по оценке)
+                for (int i : order) if (!next[i] && g[i] > 0 && on[i] && used + cost[i] <= budget) { next[i] = true; used += cost[i]; }
+                on = next;
+            }
+        }
+        // точная подгонка: оценка цены приблизительная — убираем худшие по пользе, пока не влезет
+        Drawing d = subset(all, on);
+        while (bits(d) > budget) {
+            int worst = -1;
+            double wv = Double.MAX_VALUE;
+            for (int i = 0; i < n; i++) if (on[i] && cost[i] > 0) {
+                double v = area(all.shapes.get(i)) / cost[i];
+                if (v < wv) { wv = v; worst = i; }
+            }
+            if (worst < 0) break;
+            on[worst] = false;
+            d = subset(all, on);
+        }
+        return d;
+    }
+
+    private static double area(Shape s) {
+        int[] p = s.paths.get(0);
+        if (s.line) return p.length;
+        double a = 0;
+        for (int i = 0, n = p.length / 2; i < n; i++) {
+            int j = (i + 1) % n;
+            a += (double) p[2 * i] * p[2 * j + 1] - (double) p[2 * j] * p[2 * i + 1];
+        }
+        return Math.abs(a) / 2;
+    }
+
+    private static Drawing subset(Drawing all, boolean[] on) {
+        Drawing d = new Drawing();
+        d.grid = all.grid;
+        d.w = all.w;
+        d.h = all.h;
+        d.smooth = all.smooth;
+        d.palette = all.palette;
+        d.bg = all.bg;
+        for (int i = 0; i < all.shapes.size(); i++) if (on[i]) d.shapes.add(all.shapes.get(i));
+        return d;
+    }
+
+    /** Переключатель для сравнения в тестах: true — лагранжев отбор, false — прежний порог площади. */
+    static boolean RD = true;
 
     private static int bits(Drawing d) {
         return stream(d).n;
@@ -954,7 +1216,18 @@ public final class ZxVector {
             for (double eps : epss) {
                 List<Proto> ps = protos(t, eps, w, h);
                 for (int grid : grids)
-                    for (int smooth = 0; smooth < 2; smooth++)
+                    for (int smooth = 0; smooth < 2; smooth++) {
+                        if (RD) {
+                            Drawing d = rdSelect(t, ps, img, w, h, grid, smooth == 1, budget);
+                            if (bits(d) <= budget) {
+                            double e = error(small, ew, eh, d);
+                            if (e < bestErr) {
+                                bestErr = e;
+                                best = d;
+                            }
+                            }
+                            // и прежний порог площади тоже: на части картинок он лучше, берём лучшее из двух
+                        }
                         for (int a : areas) {
                             Drawing d = assemble(t, ps, w, h, grid, smooth == 1, a);
                             if (bits(d) > budget) continue;
@@ -965,6 +1238,7 @@ public final class ZxVector {
                             }
                             break; // самый мелкий порог, который влез, — лучший при этих параметрах
                         }
+                    }
                 if (pr != null) pr.at(++done / (double) total);
             }
         }
