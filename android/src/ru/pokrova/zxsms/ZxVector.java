@@ -36,7 +36,7 @@ public final class ZxVector {
     }
 
     public static final class Drawing {
-        public int grid = 256, w, h;
+        public int fmt, grid = 256, w, h;
         public boolean smooth;
         public int[] palette = {0xFFFFFF};
         public int bg;
@@ -48,7 +48,7 @@ public final class ZxVector {
     private static final int PT = 1 << 16;
 
     private static final class Bin {
-        int c0 = 1, c1 = 1;
+        int c0 = 1, c1 = 1, n0, n1;
 
         int p0() {
             int p = (int) ((long) PT * c0 / (c0 + c1));
@@ -56,6 +56,8 @@ public final class ZxVector {
         }
 
         void update(int bit) {
+            if (bit == 0) n0++;
+            else n1++;
             if (bit == 0) c0 += 2;
             else c1 += 2;
             if (c0 + c1 > 1000) {
@@ -130,9 +132,17 @@ public final class ZxVector {
     private static final class Num {
         final Bin zero = new Bin(), sign = new Bin();
         final Bin[] pre = new Bin[20];
+        /** fmt 1: старший бит хвоста тоже адаптивно (по длине префикса), а не «как есть». */
+        Bin[] top;
 
         Num() {
             for (int i = 0; i < pre.length; i++) pre[i] = new Bin();
+        }
+
+        Num tops() {
+            top = new Bin[20];
+            for (int i = 0; i < top.length; i++) top[i] = new Bin();
+            return this;
         }
 
         /** v >= 0: Эксп-Голомб 0-го порядка, префикс адаптивный. */
@@ -145,7 +155,13 @@ public final class ZxVector {
                 if (one == 0) break;
                 if (++got > 24) throw new IllegalArgumentException("вектор: число вне диапазона");
             }
-            int rest = got == 0 ? 0 : c.raw(m & ((1 << got) - 1), got);
+            int rest;
+            if (got == 0) rest = 0;
+            else if (top == null) rest = c.raw(m & ((1 << got) - 1), got);
+            else {
+                int r = c.bit(top[Math.min(got, 19)], (m >> (got - 1)) & 1), low = got - 1;
+                rest = low == 0 ? r : (r << low) | c.raw(m & ((1 << low) - 1), low);
+            }
             return ((1 << got) | rest) - 1;
         }
 
@@ -186,8 +202,9 @@ public final class ZxVector {
 
     /** Общий обход: при кодировании читает d, при декодировании заполняет. */
     private static void walk(Coder c, Drawing d, boolean decoding) {
-        int g = c.raw(0, 2);                                  // версия формата
-        if (g != 0) throw new IllegalArgumentException("вектор: неизвестный формат " + g);
+        int g = c.raw(d.fmt, 2);                              // версия формата
+        if (g > 1) throw new IllegalArgumentException("вектор: неизвестный формат " + g);
+        d.fmt = g;
         int gsh = c.raw(Integer.numberOfTrailingZeros(d.grid >> 6), 2);
         d.grid = 64 << gsh;
         int gb = 6 + gsh;
@@ -206,6 +223,27 @@ public final class ZxVector {
         Bin more = new Bin(), kind = new Bin();
         Sym col = new Sym(cb), wid = new Sym(3);
         Num nPoly = new Num(), nLines = new Num(), nPts = new Num(), start = new Num(), dx = new Num(), dy = new Num();
+        // fmt 1: приращение x — в контексте величины прошлого x; y — прошлого y и только что выпавшего x.
+        // Начальные вероятности всех счётчиков — из обучения на 40 картинках (PRIOR), а не 50/50:
+        // в рисунке всего 50–300 точек, «учиться с нуля» на каждом слишком дорого.
+        Num[] cdx = new Num[4], cdy = new Num[16];
+        for (int i = 0; i < 16; i++) {
+            if (i < 4) cdx[i] = new Num().tops();
+            cdy[i] = new Num().tops();
+        }
+        List<Bin> order = new ArrayList<>();
+        if (g == 1) {
+            order.add(more);
+            order.add(kind);
+            for (Num q : new Num[]{nPoly, nLines, nPts, start}) addNum(order, q);
+            for (Num q : cdx) addNum(order, q);
+            for (Num q : cdy) addNum(order, q);
+            int[] pr = PRIOR != null ? PRIOR : prior();
+            for (int i = 0; i < order.size() && i < pr.length; i++) {
+                order.get(i).c0 = 1 + pr[i];
+                order.get(i).c1 = 17 - pr[i];
+            }
+        }
         int px = 0, py = 0;
         for (int si = 0; ; si++) {
             boolean has = c.bit(more, decoding || si < d.shapes.size() ? 1 : 0) == 1;
@@ -231,10 +269,21 @@ public final class ZxVector {
                 p[1] = y;
                 px = x;
                 py = y;
+                int qx = 0, qy = 0, first = 1;
                 for (int i = 1; i < n; i++) {
                     if (c.over()) throw new IllegalArgumentException("вектор: поток кончился");
-                    x += dx.s(c, decoding ? 0 : p[2 * i] - p[2 * i - 2]);
-                    y += dy.s(c, decoding ? 0 : p[2 * i + 1] - p[2 * i - 1]);
+                    if (g == 0) {
+                        x += dx.s(c, decoding ? 0 : p[2 * i] - p[2 * i - 2]);
+                        y += dy.s(c, decoding ? 0 : p[2 * i + 1] - p[2 * i - 1]);
+                    } else {
+                        int vx = cdx[first == 1 ? 3 : mag(qx)].s(c, decoding ? 0 : p[2 * i] - p[2 * i - 2]);
+                        int vy = cdy[(first == 1 ? 3 : mag(qy)) * 4 + magA(vx)].s(c, decoding ? 0 : p[2 * i + 1] - p[2 * i - 1]);
+                        x += vx;
+                        y += vy;
+                        qx = vx;
+                        qy = vy;
+                        first = 0;
+                    }
                     p[2 * i] = x;
                     p[2 * i + 1] = y;
                 }
@@ -242,6 +291,44 @@ public final class ZxVector {
             }
             if (decoding) d.shapes.add(s);
         }
+        if (REC != null && g == 1) for (int i = 0; i < order.size(); i++) {
+            REC[i][0] += order.get(i).n0;
+            REC[i][1] += order.get(i).n1;
+        }
+    }
+
+    /** Для обучения (research/vector): подменить начальные вероятности и собрать статистику счётчиков. */
+    static int[] PRIOR;
+    static long[][] REC;
+
+    /** Начальные вероятности fmt 1: шестнадцатеричная цифра q — P(0) ≈ q/16; дальше строки — 8 (50/50). */
+    static final String PRIOR_HEX = "168816679bcd888888ff8888888888881e79ae888888fa112347bf8888f758bb97e888888abc7da8888888888888c748abdee8888889bc9b58888888888888e7247bede88888899acdb8888888888888ce3777cabf88888b9b8c9c888888888888fc777686d888888a6b7ab8888888888888fa8a9bf88888888cc85888888888888888f918dfe888888887bdb888888888888888f9129cf888888881aab888888888888888f838aacc8888888bcadb88888888888888b959baf88888888aca5888888888888888c937cef888888887adb888888888888888c8336bdae88888877acdb8888888888888f91568cae888888adcdef8888888888888e9468bdf8888888a9abb88888888888888e8237bef888888889acc88888888888888e82249ef8888888a99ce88888888888888ff3aba9b8888888ccd67888888888888887f6777bb8888888a99bf888888888888887f588a9c8888888acbbf888888888888889f566ae88888888c89a";
+    private static int[] priorCache;
+
+    private static int[] prior() {
+        if (priorCache == null) {
+            int[] p = new int[PRIOR_HEX.length()];
+            for (int i = 0; i < p.length; i++) p[i] = Character.digit(PRIOR_HEX.charAt(i), 16);
+            priorCache = p;
+        }
+        return priorCache;
+    }
+
+    private static void addNum(List<Bin> o, Num q) {
+        o.add(q.zero);
+        o.add(q.sign);
+        for (int i = 0; i < 12; i++) o.add(q.pre[i]);
+        if (q.top != null) for (int i = 0; i < 20; i++) o.add(q.top[i]);
+    }
+
+    private static int mag(int v) {
+        v = Math.abs(v);
+        return v == 0 ? 0 : v <= 3 ? 1 : 2;
+    }
+
+    private static int magA(int v) {
+        v = Math.abs(v);
+        return v == 0 ? 0 : v <= 2 ? 1 : v <= 8 ? 2 : 3;
     }
 
     /** Записать рисунок в кодер (после бит типа). */
@@ -943,6 +1030,7 @@ public final class ZxVector {
     /** Собрать рисунок под сетку и порог площади. */
     private static Drawing assemble(Traced t, List<Proto> ps, int w, int h, int grid, boolean smooth, int minArea) {
         Drawing d = new Drawing();
+        d.fmt = fitFmt;
         d.grid = grid;
         double sc = (grid - 1.0) / Math.max(w, h);
         d.w = Math.max(1, Math.min(grid, (int) Math.floor(w * sc + 0.5)));
@@ -1057,7 +1145,7 @@ public final class ZxVector {
             py = p[1];
             for (int i = 2; i < p.length; i++) b += egBits(p[i] - p[i - 2]);
         }
-        return b * 0.9; // адаптивные контексты кодера обычно сжимают ещё на ~10%
+        return b * (fitFmt == 1 ? 0.84 : 0.9); // адаптивные контексты кодера сжимают ещё на ~10% (fmt 1 — на ~16%)
     }
 
     private static int err3(int a, int b) {
@@ -1154,6 +1242,7 @@ public final class ZxVector {
 
     private static Drawing subset(Drawing all, boolean[] on) {
         Drawing d = new Drawing();
+        d.fmt = all.fmt;
         d.grid = all.grid;
         d.w = all.w;
         d.h = all.h;
@@ -1196,6 +1285,15 @@ public final class ZxVector {
      * берёт вариант с наименьшей ошибкой, который влезает. null — не влезает даже самый простой.
      */
     public static ZxImage.Fit fit(int[] src, int sw, int sh, int parts, Progress pr) {
+        return fit(src, sw, sh, parts, 0, pr);
+    }
+
+    /** Формат, в котором подбирается рисунок (fit вызывается по одному за раз). */
+    private static int fitFmt;
+
+    /** fmt 1 — на 5–6 % плотнее, но читается только ZX-SMS 3.8+; собеседнику постарше — fmt 0. */
+    public static synchronized ZxImage.Fit fit(int[] src, int sw, int sh, int parts, int fmt, Progress pr) {
+        fitFmt = fmt;
         int budget = parts * ZxCodec.PAYLOAD_BITS;
         double k = (double) WORK / Math.max(sw, sh);
         int w = Math.max(8, (int) Math.round(sw * Math.min(1, k))), h = Math.max(8, (int) Math.round(sh * Math.min(1, k)));

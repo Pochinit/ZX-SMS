@@ -125,10 +125,22 @@ public class SmsReceiver extends BroadcastReceiver {
             return;
         }
         boolean[] all = ZxCodec.joinPayloads(parts);
+        if (f.version == ZxCodec.VERSION) { // метка 3.8+: собеседнику можно слать служебные, английский, рисунки fmt 1
+            int caps = ZxCodec.capsOf(all);
+            if (caps > 0 && caps != db.caps(k)) db.setCaps(k, caps);
+        }
         String text, data = null, note;
         int kind = Db.KIND_TEXT, plain = 0;
         try {
             ZxCodec.Content ct = Zx.codec(c).decodeStream(all, all.length, f.version);
+            if (ct.type == ZxCodec.TYPE_SERVICE && ct.svc == ZxCodec.SVC_READ) {
+                if (db.markRead(k, ct.mids) > 0) Zx.notifyUi(c); // в чате не показываем — только «ПРОЧИТАНО» у своих
+                return;
+            }
+            if (ct.type == ZxCodec.TYPE_SERVICE && ct.svc == ZxCodec.SVC_NACK) {
+                Sender.onNack(c, k, ct.mid, ct.missing);
+                return;
+            }
             switch (ct.type) {
                 case ZxCodec.TYPE_IMAGE:
                     kind = Db.KIND_IMAGE;
@@ -160,6 +172,12 @@ public class SmsReceiver extends BroadcastReceiver {
                     db.ensureChat(k, from, ct.text);
                     note = "Визитка: " + ct.text;
                     break;
+                case ZxCodec.TYPE_SERVICE: // текст английским словарём
+                    text = ct.text;
+                    data = "en";
+                    plain = ZxCodec.plainSmsCount(text);
+                    note = text;
+                    break;
                 default:
                     text = ct.text;
                     plain = ZxCodec.plainSmsCount(text);
@@ -167,11 +185,12 @@ public class SmsReceiver extends BroadcastReceiver {
             }
         } catch (Exception ex) {
             // тип из будущей версии (6, 7...) — честно сказать «обнови», а не «не удалось»
-            boolean newer = ex.getMessage() != null && ex.getMessage().startsWith("неизвестный тип");
+            boolean newer = ex.getMessage() != null && (ex.getMessage().startsWith("неизвестный тип") || ex.getMessage().startsWith("вектор: неизвестный формат"));
             text = newer ? "[ZX: сообщение нового вида — обнови ZX-SMS: МЕНЮ → ОБНОВЛЕНИЕ]" : "[ZX: не удалось расшифровать сообщение]";
             note = text;
         }
         long id = db.insertMsg(k, false, text, System.currentTimeMillis(), Db.ST_IN, parts.size(), plain, kind, data);
+        if (f.version == ZxCodec.VERSION) db.setMid(id, f.msgId);
         if (store != null) SmsStore.insertInbox(c, from, Zx.readable(kind, text), store.date, store.subId);
         Zx.notifyUi(c);
         Db.Chat ch = db.chat(k);

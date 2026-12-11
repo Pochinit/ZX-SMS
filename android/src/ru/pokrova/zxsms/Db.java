@@ -12,7 +12,7 @@ import java.util.List;
 /** Локальная база: чаты, сообщения, очередь отправки, недособранные части, записная книжка ZX. */
 public final class Db extends SQLiteOpenHelper {
 
-    public static final int ST_SENDING = 0, ST_SENT = 1, ST_DELIVERED = 2, ST_ERROR = -1, ST_IN = 3;
+    public static final int ST_SENDING = 0, ST_SENT = 1, ST_DELIVERED = 2, ST_ERROR = -1, ST_IN = 3, ST_READ = 4;
     public static final int KIND_TEXT = 0, KIND_IMAGE = 1, KIND_FORMULA = 2, KIND_VOICE = 3, KIND_BEACON = 4, KIND_SMS = 5;
     public static final int Q_PENDING = 0, Q_INFLIGHT = 1, Q_DONE = 2, Q_FAILED = 3;
 
@@ -39,9 +39,15 @@ public final class Db extends SQLiteOpenHelper {
     private static void createV3(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, msg_id INTEGER, idx INTEGER, frame TEXT, phone TEXT, tries INTEGER DEFAULT 0, state INTEGER DEFAULT 0, sub_left INTEGER DEFAULT 0, ts INTEGER DEFAULT 0)");
         db.execSQL("CREATE TABLE IF NOT EXISTS contacts(k TEXT PRIMARY KEY, phone TEXT, name TEXT, platform INTEGER DEFAULT -1, ver INTEGER DEFAULT 0, last_seen INTEGER DEFAULT 0, zx INTEGER DEFAULT 0)");
-        try {
-            db.execSQL("ALTER TABLE msgs ADD COLUMN err TEXT");
-        } catch (Exception ignored) {
+        // 3.8: номер сообщения в кадрах (для «прочитано» и дозапроса), отметка «прочитано отправлено»,
+        // сколько раз дослано, возможности собеседника, время отложенной отправки
+        for (String alter : new String[]{"msgs ADD COLUMN err TEXT", "msgs ADD COLUMN mid INTEGER DEFAULT -1",
+                "msgs ADD COLUMN ack INTEGER DEFAULT 0", "msgs ADD COLUMN resend INTEGER DEFAULT 0",
+                "contacts ADD COLUMN caps INTEGER DEFAULT 0", "outbox ADD COLUMN not_before INTEGER DEFAULT 0"}) {
+            try {
+                db.execSQL("ALTER TABLE " + alter);
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -81,8 +87,16 @@ public final class Db extends SQLiteOpenHelper {
         public long id, ts;
         public boolean out;
         public String text, data, err;
-        public int status, parts, plain, kind, sent;
+        public int status, parts, plain, kind, sent, mid = -1;
+
+        /** Отложенная отправка: ещё ни одна часть не ушла и стоит время. */
+        public boolean scheduled() {
+            return out && status == ST_SENDING && err != null && err.startsWith(LATER);
+        }
     }
+
+    /** Начало пометки отложенного сообщения в поле err. */
+    public static final String LATER = "⏰";
 
     public static final class Contact {
         public String k, phone, name;
@@ -204,7 +218,7 @@ public final class Db extends SQLiteOpenHelper {
     public synchronized List<Msg> msgs(String k) {
         List<Msg> list = new ArrayList<>();
         Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,out,text,ts,status,parts,plain,kind,data,err,sent_cnt FROM msgs WHERE k=? ORDER BY ts, id", new String[]{k});
+                "SELECT id,out,text,ts,status,parts,plain,kind,data,err,sent_cnt,mid FROM msgs WHERE k=? ORDER BY ts, id", new String[]{k});
         while (c.moveToNext()) {
             Msg m = new Msg();
             m.id = c.getLong(0);
@@ -218,6 +232,7 @@ public final class Db extends SQLiteOpenHelper {
             m.data = c.getString(8);
             m.err = c.getString(9);
             m.sent = c.getInt(10);
+            m.mid = c.getInt(11);
             list.add(m);
         }
         c.close();
@@ -231,6 +246,68 @@ public final class Db extends SQLiteOpenHelper {
         if (k == null) return null;
         for (Msg m : msgs(k)) if (m.id == id) return m;
         return null;
+    }
+
+    public synchronized void setMid(long id, int mid) {
+        getWritableDatabase().execSQL("UPDATE msgs SET mid=? WHERE id=?", new Object[]{mid, id});
+    }
+
+    /** Входящие от собеседника, о прочтении которых ещё не сообщили (номера сообщений), и отметить их. */
+    public synchronized int[] takeUnacked(String k) {
+        SQLiteDatabase db = getWritableDatabase();
+        Cursor c = db.rawQuery("SELECT id, mid FROM msgs WHERE k=? AND out=0 AND mid>=0 AND ack=0 ORDER BY id DESC LIMIT 16", new String[]{k});
+        List<Integer> mids = new ArrayList<>();
+        while (c.moveToNext()) {
+            mids.add(c.getInt(1));
+            db.execSQL("UPDATE msgs SET ack=1 WHERE id=?", new Object[]{c.getLong(0)});
+        }
+        c.close();
+        db.execSQL("UPDATE msgs SET ack=1 WHERE k=? AND out=0 AND ack=0", new Object[]{k}); // старые — уже не нужны
+        int[] r = new int[mids.size()];
+        for (int i = 0; i < r.length; i++) r[i] = mids.get(i);
+        return r;
+    }
+
+    /** Собеседник прочитал наши сообщения с этими номерами (берём самое свежее с таким номером). */
+    public synchronized int markRead(String k, int[] mids) {
+        SQLiteDatabase db = getWritableDatabase();
+        int n = 0;
+        for (int mid : mids) {
+            Cursor c = db.rawQuery("SELECT id FROM msgs WHERE k=? AND out=1 AND mid=? ORDER BY id DESC LIMIT 1", new String[]{k, String.valueOf(mid)});
+            if (c.moveToFirst()) {
+                db.execSQL("UPDATE msgs SET status=? WHERE id=? AND status<>?", new Object[]{ST_READ, c.getLong(0), ST_ERROR});
+                n++;
+            }
+            c.close();
+        }
+        return n;
+    }
+
+    /** Наше сообщение с номером mid в чате (самое свежее) и сколько раз уже досылали: {id, resend} или null. */
+    public synchronized long[] outByMid(String k, int mid) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT id, resend FROM msgs WHERE k=? AND out=1 AND mid=? ORDER BY id DESC LIMIT 1",
+                new String[]{k, String.valueOf(mid)});
+        long[] r = c.moveToFirst() ? new long[]{c.getLong(0), c.getLong(1)} : null;
+        c.close();
+        return r;
+    }
+
+    public synchronized void addResend(long id) {
+        getWritableDatabase().execSQL("UPDATE msgs SET resend=resend+1 WHERE id=?", new Object[]{id});
+    }
+
+    /** Счётчик: {SMS отправлено, из них ZX-кадров, ZX-сообщений, сэкономлено SMS, принято SMS} с момента since. */
+    public synchronized long[] stats(long since) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT "
+                + "COALESCE(SUM(CASE WHEN out=1 AND status<>-1 THEN sent_cnt END),0),"
+                + "COALESCE(SUM(CASE WHEN out=1 AND status<>-1 AND kind<>5 THEN sent_cnt END),0),"
+                + "COALESCE(SUM(CASE WHEN out=1 AND status<>-1 AND kind<>5 THEN 1 END),0),"
+                + "COALESCE(SUM(CASE WHEN out=1 AND status<>-1 AND kind IN (0,2) AND plain>parts THEN plain-parts END),0),"
+                + "COALESCE(SUM(CASE WHEN out=0 THEN parts END),0) FROM msgs WHERE ts>=?", new String[]{String.valueOf(since)});
+        long[] r = new long[5];
+        if (c.moveToFirst()) for (int i = 0; i < 5; i++) r[i] = c.getLong(i);
+        c.close();
+        return r;
     }
 
     public synchronized void deleteMsg(long id) {
@@ -278,6 +355,25 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
+    /** Дослать отдельные части (по просьбе получателя): те же кадры с их номерами. */
+    public synchronized void enqueueIdx(long msgId, String phone, List<Integer> idx, List<String> frames) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < frames.size(); i++) {
+                ContentValues v = new ContentValues();
+                v.put("msg_id", msgId);
+                v.put("idx", idx.get(i));
+                v.put("frame", frames.get(i));
+                v.put("phone", phone);
+                db.insert("outbox", null, v);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     private static OutFrame readOut(Cursor c) {
         OutFrame f = new OutFrame();
         f.id = c.getLong(0);
@@ -302,10 +398,51 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public synchronized OutFrame nextPending() {
-        Cursor c = getReadableDatabase().rawQuery("SELECT " + OUT_COLS + " FROM outbox WHERE state=? ORDER BY id LIMIT 1", new String[]{String.valueOf(Q_PENDING)});
+        Cursor c = getReadableDatabase().rawQuery("SELECT " + OUT_COLS + " FROM outbox WHERE state=? AND not_before<=? ORDER BY id LIMIT 1",
+                new String[]{String.valueOf(Q_PENDING), String.valueOf(System.currentTimeMillis())});
         OutFrame f = c.moveToFirst() ? readOut(c) : null;
         c.close();
         return f;
+    }
+
+    /** Когда проснуться ради отложенных частей (0 — таких нет). */
+    public synchronized long nextWake() {
+        Cursor c = getReadableDatabase().rawQuery("SELECT MIN(not_before) FROM outbox WHERE state=? AND not_before>?",
+                new String[]{String.valueOf(Q_PENDING), String.valueOf(System.currentTimeMillis())});
+        long t = c.moveToFirst() ? c.getLong(0) : 0;
+        c.close();
+        return t;
+    }
+
+    /** Отложить (или отправить сейчас: when = 0) все ещё не ушедшие части сообщения. */
+    public synchronized void schedule(long msgId, long when) {
+        ContentValues v = new ContentValues();
+        v.put("not_before", when);
+        getWritableDatabase().update("outbox", v, "msg_id=? AND state=?", new String[]{String.valueOf(msgId), String.valueOf(Q_PENDING)});
+    }
+
+    /** Отложить одну часть (ждём сеть): попытку не тратим. */
+    public synchronized void later(long rowId, long when, int tries) {
+        ContentValues v = new ContentValues();
+        v.put("state", Q_PENDING);
+        v.put("tries", tries);
+        v.put("sub_left", 0);
+        v.put("not_before", when);
+        v.put("ts", System.currentTimeMillis());
+        getWritableDatabase().update("outbox", v, "id=?", new String[]{String.valueOf(rowId)});
+    }
+
+    /** Кадры уже отправленного сообщения по номерам частей (для дозапроса). */
+    public synchronized List<String> framesOf(long msgId) {
+        List<String> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT idx, frame, phone FROM outbox WHERE msg_id=? ORDER BY idx, id", new String[]{String.valueOf(msgId)});
+        while (c.moveToNext()) {
+            int idx = c.getInt(0);
+            while (out.size() <= idx) out.add(null);
+            if (out.get(idx) == null) out.set(idx, c.getString(1));
+        }
+        c.close();
+        return out;
     }
 
     public synchronized OutFrame outFrame(long id) {
@@ -383,6 +520,18 @@ public final class Db extends SQLiteOpenHelper {
         if (name != null && !name.isEmpty()) getWritableDatabase().update("contacts", u, "k=?", new String[]{k});
     }
 
+    /** Уровень возможностей собеседника (0 — неизвестно или ZX-SMS до 3.8). */
+    public synchronized int caps(String k) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT caps FROM contacts WHERE k=?", new String[]{k});
+        int v = c.moveToFirst() ? c.getInt(0) : 0;
+        c.close();
+        return v;
+    }
+
+    public synchronized void setCaps(String k, int caps) {
+        getWritableDatabase().execSQL("UPDATE contacts SET caps=? WHERE k=?", new Object[]{caps, k});
+    }
+
     public synchronized void deleteContact(String k) {
         getWritableDatabase().delete("contacts", "k=?", new String[]{k});
     }
@@ -440,8 +589,14 @@ public final class Db extends SQLiteOpenHelper {
 
     /** Недособранное сообщение: сколько частей пришло из скольких и когда последняя. */
     public static final class Pending {
-        public int got, total;
+        public int got, total, mid;
         public long last;
+        public boolean[] have;
+
+        /** Пора дозапрашивать: последняя часть пришла больше 3 минут назад. */
+        public boolean stale() {
+            return System.currentTimeMillis() - last > 3 * 60_000L;
+        }
     }
 
     /** Сколько ждать недостающие части: SMS иногда задерживаются, но не на двое суток. */
@@ -455,16 +610,24 @@ public final class Db extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         purgeStaleFrags(db, sender);
         List<Pending> out = new ArrayList<>();
-        Cursor c = db.rawQuery("SELECT COUNT(DISTINCT idx), total, MAX(ts) FROM frags WHERE sender=? GROUP BY mid, total ORDER BY MAX(ts) DESC",
+        Cursor c = db.rawQuery("SELECT COUNT(DISTINCT idx), total, MAX(ts), mid FROM frags WHERE sender=? GROUP BY mid, total ORDER BY MAX(ts) DESC",
                 new String[]{sender});
         while (c.moveToNext()) {
             Pending p = new Pending();
             p.got = c.getInt(0);
             p.total = c.getInt(1);
             p.last = c.getLong(2);
+            p.mid = c.getInt(3); // msgId*8 + версия
             out.add(p);
         }
         c.close();
+        for (Pending p : out) {
+            p.have = new boolean[p.total];
+            Cursor q = db.rawQuery("SELECT idx FROM frags WHERE sender=? AND mid=? AND total=?",
+                    new String[]{sender, String.valueOf(p.mid), String.valueOf(p.total)});
+            while (q.moveToNext()) if (q.getInt(0) < p.total) p.have[q.getInt(0)] = true;
+            q.close();
+        }
         return out;
     }
 

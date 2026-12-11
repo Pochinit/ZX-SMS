@@ -17,7 +17,9 @@ ZX-SMS — **сжатие, а не шифрование**. Формат откр
 | `SEND_SMS` | отправить ZX-кадры | [`Sender.java`](android/src/ru/pokrova/zxsms/Sender.java) |
 | `WRITE_SMS`, `RECEIVE_MMS`, `RECEIVE_WAP_PUSH` | только режим «основное SMS-приложение» — этого требует Android | [`SmsStore.java`](android/src/ru/pokrova/zxsms/SmsStore.java) |
 | `RECORD_AUDIO` | голосовое — только во время записи, которую вы сами запустили кнопкой MIC | [`VoiceIO.java`](android/src/ru/pokrova/zxsms/VoiceIO.java) |
-| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | кнопка ГДЕ — только по нажатию; координаты вставляются в поле ввода, а не отправляются сами | [`Locator.java`](android/src/ru/pokrova/zxsms/Locator.java) |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | кнопка ГДЕ — только по нажатию; координаты вставляются в поле ввода, а не отправляются сами. Исключение — SOS-маяк, который вы включаете сами (с подтверждением): он шлёт координаты выбранному собеседнику по расписанию, пока вы его не остановите, и не дольше 12 часов | [`Locator.java`](android/src/ru/pokrova/zxsms/Locator.java), [`SosService.java`](android/src/ru/pokrova/zxsms/SosService.java) |
+| `FOREGROUND_SERVICE_LOCATION`, `WAKE_LOCK` | только SOS-маяк: работать с выключенным экраном; пока он включён, висит уведомление со СТОП | [`SosService.java`](android/src/ru/pokrova/zxsms/SosService.java) |
+| `RECEIVE_BOOT_COMPLETED` | после перезагрузки снова завести будильник отложенных сообщений | [`BootReceiver.java`](android/src/ru/pokrova/zxsms/BootReceiver.java) |
 | `READ_PHONE_STATE` | список SIM на телефонах с двумя SIM | [`SimDialog.java`](android/src/ru/pokrova/zxsms/SimDialog.java) |
 | `POST_NOTIFICATIONS`, `VIBRATE`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | уведомления и прослушивание голосового из шторки | [`Notifier.java`](android/src/ru/pokrova/zxsms/Notifier.java), [`PlayService.java`](android/src/ru/pokrova/zxsms/PlayService.java) |
 

@@ -30,6 +30,11 @@ public final class Sender {
 
     public static final String ACTION_SENT = "ru.pokrova.zxsms.SENT";
     public static final String ACTION_DELIV = "ru.pokrova.zxsms.DELIV";
+    public static final String ACTION_WAKE = "ru.pokrova.zxsms.WAKE";
+    /** Нет сети: ждём её до суток, проверяя раз в 2 минуты (попытки при этом не тратятся). */
+    private static final long NET_WAIT_MS = 24 * 3600_000L, NET_RETRY_MS = 120_000L;
+    /** Сколько раз досылать части одного сообщения по просьбе получателя. */
+    private static final int MAX_RESEND = 3;
     private static final int MAX_TRIES = 3;
     private static final long GAP_MS = 700;      // пауза между кадрами
     private static final long TIMEOUT_MS = 60000; // нет ответа от системы — считаем попытку неудачной
@@ -76,7 +81,7 @@ public final class Sender {
 
     // ---------------- постановка в очередь ----------------
     public static long send(Context c, String k, String phone, String text) {
-        return sendZx(c, k, phone, text, Zx.codec(c).encode(text));
+        return sendZx(c, k, phone, text, encodeFor(c, k, text), 0);
     }
 
     /** Настройка «обычной SMS, если дешевле» (по умолчанию включена). */
@@ -95,22 +100,113 @@ public final class Sender {
         return n <= zxParts ? n : 0;
     }
 
-    /** Текст из поля ввода: ZX или обычной SMS — что дешевле. Возвращает id сообщения; plain[0] — ушло обычной. */
-    public static long sendBest(Context c, String k, String phone, String text, boolean[] plain) {
-        ZxCodec.Encoded e = Zx.codec(c).encode(text);
-        boolean p = plainIfCheaper(c, text, e.frames.size()) > 0;
-        if (plain != null && plain.length > 0) plain[0] = p;
-        if (p) {
-            log(c, "обычной SMS: так не дороже, чем " + e.frames.size() + " ZX-кадр(а)");
-            return sendPlainSplit(c, k, phone, text);
-        }
-        return sendZx(c, k, phone, text, e);
+    /** Собеседник с ZX-SMS 3.8+: читает английский словарь и рисунки fmt 1. */
+    public static boolean peerNew(Context c, String k) {
+        return (Db.get(c).caps(k) & ZxCodec.CAP_NEW) != 0;
     }
 
-    private static long sendZx(Context c, String k, String phone, String text, ZxCodec.Encoded e) {
+    /** Собеседник отвечает на служебные: «прочитано» и дозапрос частей (Android 3.8+; iPhone-версия — нет). */
+    public static boolean peerSvc(Context c, String k) {
+        return (Db.get(c).caps(k) & ZxCodec.CAP_SVC) != 0;
+    }
+
+    /** Текст для этого собеседника: русским словарём или (если он умеет и так короче) английским. */
+    public static ZxCodec.Encoded encodeFor(Context c, String k, String text) {
+        return Zx.codec(c).encodeBest(text, peerNew(c, k));
+    }
+
+    static boolean isEnglish(ZxCodec.Encoded e) {
+        return e.stream.length >= 3 && e.stream[0] && e.stream[1] && !e.stream[2]; // тип 6 = 110
+    }
+
+    /** Текст из поля ввода: ZX или обычной SMS — что дешевле. Возвращает id сообщения; plain[0] — ушло обычной. */
+    public static long sendBest(Context c, String k, String phone, String text, boolean[] plain) {
+        return sendBest(c, k, phone, text, plain, 0);
+    }
+
+    /** То же с отложенной отправкой: at — время в мс (0 — сразу). */
+    public static long sendBest(Context c, String k, String phone, String text, boolean[] plain, long at) {
+        ZxCodec.Encoded e = encodeFor(c, k, text);
+        boolean p = plainIfCheaper(c, text, e.frames.size()) > 0;
+        if (plain != null && plain.length > 0) plain[0] = p;
+        long id;
+        if (p) {
+            log(c, "обычной SMS: так не дороже, чем " + e.frames.size() + " ZX-кадр(а)");
+            id = sendPlainSplit(c, k, phone, text, at);
+        } else id = sendZx(c, k, phone, text, e, at);
+        return id;
+    }
+
+    private static long sendZx(Context c, String k, String phone, String text, ZxCodec.Encoded e, long at) {
         long id = Db.get(c).insertMsg(k, true, ZxCodec.normalize(text), System.currentTimeMillis(), Db.ST_SENDING,
-                e.frames.size(), ZxCodec.plainSmsCount(text));
-        return queue(c, id, phone, e);
+                e.frames.size(), ZxCodec.plainSmsCount(text), Db.KIND_TEXT, isEnglish(e) ? "en" : null);
+        return queue(c, id, phone, e, at);
+    }
+
+    /** Время отложенной отправки — подпись в пузыре. */
+    private static void markLater(Context c, long id, long at) {
+        if (at <= System.currentTimeMillis()) return;
+        Db.get(c).schedule(id, at);
+        Db.get(c).setStatus(id, Db.ST_SENDING, Db.LATER + " " + new SimpleDateFormat("dd.MM HH:mm", Locale.US).format(new Date(at)));
+    }
+
+    // ---------------- служебные: «прочитано» и «дошли не все» ----------------
+    /** Сообщить собеседнику, что его сообщения прочитаны (одна SMS на пачку до 16 сообщений). */
+    public static void sendRead(Context c, String phone, int[] mids) {
+        if (mids.length == 0) return;
+        ZxCodec.Encoded e = Zx.codec(c).encodeRead(mids);
+        log(c, "«прочитано» (" + mids.length + " сообщ.) → " + phone);
+        service(c, phone, e);
+    }
+
+    /** Попросить собеседника дослать недошедшие части его сообщения. */
+    public static void sendNack(Context c, String phone, int mid, int total, boolean[] missing) {
+        ZxCodec.Encoded e = Zx.codec(c).encodeNack(mid, total, missing);
+        log(c, "дозапрос частей сообщения #" + mid + " → " + phone);
+        service(c, phone, e);
+    }
+
+    /** Служебная SMS: в чате не видна, в счётчике учитывается отдельно. */
+    private static void service(Context c, String phone, ZxCodec.Encoded e) {
+        Db.get(c).enqueue(-1, phone, e.frames);
+        String key = "svc" + new SimpleDateFormat("yyyyMM", Locale.US).format(new Date());
+        Zx.prefs(c).edit().putInt(key, Zx.prefs(c).getInt(key, 0) + e.frames.size()).apply();
+        kick(c.getApplicationContext());
+    }
+
+    /** Получатель просит дослать части нашего сообщения mid: шлём только их, не больше MAX_RESEND раз. */
+    static void onNack(Context c, String k, int mid, boolean[] missing) {
+        Db db = Db.get(c);
+        long[] o = db.outByMid(k, mid);
+        Db.Chat ch = db.chat(k);
+        if (o == null || ch == null) {
+            log(c, "дозапрос #" + mid + ": такого сообщения нет (удалено?)");
+            return;
+        }
+        if (o[1] >= MAX_RESEND) {
+            log(c, "дозапрос #" + mid + ": уже досылали " + o[1] + " раза — хватит");
+            return;
+        }
+        List<String> all = db.framesOf(o[0]);
+        List<Integer> idx = new ArrayList<>();
+        List<String> fr = new ArrayList<>();
+        StringBuilder which = new StringBuilder();
+        for (int i = 0; i < missing.length && i < all.size(); i++)
+            if (missing[i] && all.get(i) != null) {
+                idx.add(i);
+                fr.add(all.get(i));
+                which.append(which.length() > 0 ? "," : "").append(i + 1);
+            }
+        if (fr.isEmpty()) {
+            log(c, "дозапрос #" + mid + ": кадров уже нет в очереди");
+            return;
+        }
+        db.addResend(o[0]);
+        db.enqueueIdx(o[0], ch.phone, idx, fr);
+        db.setStatus(o[0], Db.ST_SENDING, "досылаю части " + which);
+        log(c, "msg " + o[0] + ": получатель просит части " + which + " — досылаю");
+        Zx.notifyUi(c);
+        kick(c.getApplicationContext());
     }
 
     public static long sendFormula(Context c, String k, String phone, String f) {
@@ -178,9 +274,14 @@ public final class Sender {
 
     /** Обычная SMS отдельными сообщениями «1/3 …» (без склейки — не превратится в MMS). */
     public static long sendPlainSplit(Context c, String k, String phone, String text) {
+        return sendPlainSplit(c, k, phone, text, 0);
+    }
+
+    public static long sendPlainSplit(Context c, String k, String phone, String text, long at) {
         List<String> parts = splitPlain(text);
         long id = Db.get(c).insertMsg(k, true, text, System.currentTimeMillis(), Db.ST_SENDING, parts.size(), parts.size(), Db.KIND_SMS, null);
         Db.get(c).enqueue(id, phone, parts);
+        markLater(c, id, at);
         log(c, "msg " + id + ": обычная SMS отдельными частями (" + parts.size() + " шт.) → " + phone);
         Zx.notifyUi(c);
         kick(c.getApplicationContext());
@@ -206,9 +307,14 @@ public final class Sender {
         return queue(c, id, phone, e);
     }
 
-    /** Повторить сообщение целиком (уже закодированные кадры собираем заново из базы нельзя — кодируем заново). */
     private static long queue(Context c, long id, String phone, ZxCodec.Encoded e) {
+        return queue(c, id, phone, e, 0);
+    }
+
+    private static long queue(Context c, long id, String phone, ZxCodec.Encoded e, long at) {
         Db.get(c).enqueue(id, phone, e.frames);
+        Db.get(c).setMid(id, e.mid);
+        markLater(c, id, at);
         log(c, "msg " + id + ": в очереди " + e.frames.size() + " SMS → " + phone);
         Zx.notifyUi(c);
         kick(c.getApplicationContext());
@@ -230,13 +336,30 @@ public final class Sender {
         Db.OutFrame f = db.nextPending();
         if (f == null) {
             db.cleanOutbox();
+            wake(app, db.nextWake());
             return;
         }
         transmit(app, f);
     }
 
+    /** Будильник для отложенных частей: сработает и при закрытом приложении (неточно — в пределах минут). */
+    private static void wake(Context c, long at) {
+        android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent i = new Intent(ACTION_WAKE).setClass(c, StatusReceiver.class);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 0x2A7E, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        if (at <= 0) {
+            am.cancel(pi);
+            return;
+        }
+        am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+        H.postDelayed(() -> kick(c), Math.max(1000, at - System.currentTimeMillis() + 500)); // пока приложение живо — точнее
+    }
+
     private static void transmit(Context c, Db.OutFrame f) {
         Db db = Db.get(c);
+        // отложенное сообщение пошло — убрать «⏰»
+        db.getWritableDatabase().execSQL("UPDATE msgs SET err=NULL WHERE id=? AND err LIKE ?", new Object[]{f.msgId, Db.LATER + "%"});
         try {
             SmsManager m = sms(c);
             ArrayList<String> parts = m.divideMessage(f.frame);
@@ -277,6 +400,16 @@ public final class Sender {
         if (!ok) {
             String why = reason(resultCode);
             log(c, "msg " + f.msgId + " часть " + (f.idx + 1) + ": ОШИБКА " + resultCode + " — " + why);
+            boolean noNet = resultCode == SmsManager.RESULT_ERROR_NO_SERVICE || resultCode == SmsManager.RESULT_ERROR_RADIO_OFF;
+            Db.Msg m = f.msgId >= 0 ? db.msg(f.msgId) : null;
+            if (noNet && (m == null || System.currentTimeMillis() - m.ts < NET_WAIT_MS)) {
+                // нет сети — не ошибка: ждём её и пробуем снова, пока не появится (до суток)
+                db.later(f.id, System.currentTimeMillis() + NET_RETRY_MS, f.tries);
+                if (m != null) db.setStatus(f.msgId, Db.ST_SENDING, "ЖДУ СЕТЬ");
+                Zx.notifyUi(c);
+                H.postDelayed(() -> kick(c), GAP_MS);
+                return;
+            }
             failAttempt(c, f, why);
             return;
         }

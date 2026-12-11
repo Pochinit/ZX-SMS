@@ -186,7 +186,7 @@ textarea.inp::placeholder { color:#7070FF; }
 <script>
 'use strict';
 /* ZX-SMS для iPhone (и любого браузера). Приложение создал GeX, г. Севастополь, 2026. */
-var APP_VERSION = '3.6';
+var APP_VERSION = '3.8';
 var $ = function (id) { return document.getElementById(id); };
 var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -701,6 +701,7 @@ function receive(text, chatKey) {
     var all = ZX.joinPayloads(payloads), m;
     try {
       var r = codec.decodeStream(all, all.length, f.version);
+      if (r.type === ZX.TYPE_SERVICE && r.svc !== ZX.SVC_EN) { done++; return; } // «прочитано»/дозапрос — служебные, на iPhone не показываем
       if (r.type === ZX.TYPE_IMAGE) m = { out: false, text: '[КАРТИНКА ' + r.picture.w + 'x' + r.picture.h + ']', parts: f.total, plain: 0, kind: 1, data: bitsToB64(all), ver: f.version };
       else if (r.type === ZX.TYPE_VECTOR) m = { out: false, text: '[РИСУНОК]', parts: f.total, plain: 0, kind: 1, data: bitsToB64(all), ver: f.version };
       else if (r.type === ZX.TYPE_FORMULA) m = { out: false, text: r.text, parts: f.total, plain: ZX.plainSmsCount(r.text), kind: 2 };
@@ -711,7 +712,7 @@ function receive(text, chatKey) {
         if (!c.name) c.name = r.text;
       } else m = { out: false, text: r.text, parts: f.total, plain: ZX.plainSmsCount(r.text), kind: 0 };
     } catch (e) {
-      var newer = /^неизвестный тип/.test(e && e.message || ''); // тип из будущей версии — «обнови», а не «не удалось»
+      var newer = /^(неизвестный тип|вектор: неизвестный формат)/.test(e && e.message || ''); // тип из будущей версии — «обнови», а не «не удалось»
       m = { out: false, text: newer ? '[ZX: сообщение нового вида — обнови ZX-SMS: МЕНЮ → ПРОВЕРИТЬ ОБНОВЛЕНИЕ]' : '[ZX: не удалось расшифровать сообщение]', parts: f.total, plain: 0, kind: 0 };
     }
     addMsg(c, m); done++;
@@ -1504,8 +1505,10 @@ if (isIOS && !standalone) $('installHint').style.display = 'block';
 show('s-list');
 renderList();
 requestAnimationFrame(function () { drawRainbow(document.querySelector('#s-list .rainbow')); });
-Promise.all([fetch('corpus.txt').then(function (r) { return r.text(); }), fetch('formulas.txt').then(function (r) { return r.text(); })]).then(function (t) {
-  codec = new ZX.Codec(t[0], t[1]);
+Promise.all([fetch('corpus.txt').then(function (r) { return r.text(); }), fetch('formulas.txt').then(function (r) { return r.text(); }),
+  fetch('corpus_en.txt').then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; })]).then(function (t) {
+  codec = new ZX.Codec(t[0], t[1], t[2] || null);
+  ZX.setCaps(ZX.CAP_NEW); // iPhone читает новые форматы, но на «прочитано» и дозапрос не отвечает (SMS шлёт человек)
   updateStats();
   handleHash();
 }).catch(function () { toast('R Tape loading error: нет corpus.txt'); });

@@ -66,6 +66,11 @@ public class ChatActivity extends Activity {
     private ZxInput input;
     private TextView stats, report, pending, sendBtn;
     private final Handler h = new Handler(Looper.getMainLooper());
+    /** Собеседник с ZX-SMS 3.8+ (обновляется в refresh): читает новые форматы / отвечает на служебные. */
+    private boolean peerNew, peerSvc;
+    /** «Прочитано» уходит пачкой: через 15 с после последнего входящего (одна SMS вместо нескольких). */
+    private final Runnable readAck = this::sendReadAck;
+    private static final long READ_DELAY_MS = 15_000;
 
     private final BroadcastReceiver upd = new BroadcastReceiver() {
         @Override
@@ -238,6 +243,7 @@ public class ChatActivity extends Activity {
     protected void onResume() {
         super.onResume();
         openChat = k;
+        resumed = true;
         IntentFilter f = new IntentFilter(Zx.ACTION_UPDATE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(upd, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(upd, f);
@@ -252,6 +258,11 @@ public class ChatActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (k.equals(openChat)) openChat = null;
+        resumed = false;
+        if (readAckPending) {
+            h.removeCallbacks(readAck);
+            sendReadAck();
+        }
         try {
             unregisterReceiver(upd);
         } catch (Exception ignored) {
@@ -271,6 +282,9 @@ public class ChatActivity extends Activity {
     private void refresh() {
         Db db = Db.get(this);
         db.clearUnread(k);
+        int caps = db.caps(k);
+        peerNew = (caps & ZxCodec.CAP_NEW) != 0;
+        peerSvc = (caps & ZxCodec.CAP_SVC) != 0;
         msgs.clear();
         msgs.addAll(db.msgs(k));
         adapter.notifyDataSetChanged();
@@ -278,9 +292,44 @@ public class ChatActivity extends Activity {
         pending.setVisibility(pend.isEmpty() ? View.GONE : View.VISIBLE);
         if (!pend.isEmpty()) {
             Db.Pending p = pend.get(0);
-            pending.setText("ПРИНЯТО " + p.got + " ИЗ " + p.total + " ЧАСТЕЙ • ЖДУ ОСТАЛЬНЫЕ"
+            pending.setText("ПРИНЯТО " + p.got + " ИЗ " + p.total + " ЧАСТЕЙ • "
+                    + (p.stale() ? "ДОЗАПРОСИТЬ?" : "ЖДУ ОСТАЛЬНЫЕ")
                     + (pend.size() > 1 ? " (+" + (pend.size() - 1) + ")" : "") + " • ПОДРОБНЕЕ");
         }
+        // «прочитано»: только если включено и собеседник его понимает
+        if (peerSvc && readReceipts(this) && isResumedNow()) {
+            for (Db.Msg m : msgs)
+                if (!m.out && m.mid >= 0 && m.ts > System.currentTimeMillis() - 7L * 86400000) {
+                    h.removeCallbacks(readAck);
+                    h.postDelayed(readAck, READ_DELAY_MS);
+                    readAckPending = true;
+                    break;
+                }
+        }
+    }
+
+    private boolean resumed;
+
+    private boolean isResumedNow() {
+        return resumed;
+    }
+
+    /** Настройка «ОТЧЁТ О ПРОЧТЕНИИ» (стоит 1 SMS на пачку прочитанных; по умолчанию выключена). */
+    static boolean readReceipts(Context c) {
+        return Zx.prefs(c).getBoolean("readReceipts", false);
+    }
+
+    private boolean readAckPending;
+
+    private void sendReadAck() {
+        readAckPending = false;
+        if (!readReceipts(this) || !peerSvc) return;
+        final Context app = getApplicationContext();
+        final String phone = chat.phone, key = k;
+        new Thread(() -> {
+            int[] mids = Db.get(app).takeUnacked(key);
+            if (mids.length > 0) Sender.sendRead(app, phone, mids);
+        }).start();
     }
 
     /** Что с недособранным сообщением и как от него избавиться. */
@@ -297,9 +346,20 @@ public class ChatActivity extends Activity {
         sb.append("\nОстальные части ещё могут прийти: SMS иногда задерживаются, особенно если телефон был без сети. ")
                 .append("Если отправитель удалил сообщение или передумал, они не придут — такие части сами исчезнут через ")
                 .append(Db.FRAG_TTL / 3600000 / 24).append(" суток после последней.");
-        new ZxDialog(this).setTitle("ПРИШЛО НЕ ЦЕЛИКОМ").setMessage(sb.toString())
-                .setPositiveButton("ЖДАТЬ", null)
-                .setNegativeButton("ОТБРОСИТЬ", (d, w) -> {
+        final Db.Pending p0 = pend.get(0);
+        final boolean canAsk = (p0.mid & 7) == ZxCodec.VERSION;
+        if (canAsk) sb.append("\n\nДОЗАПРОСИТЬ — одна SMS собеседнику: его ZX-SMS (3.8 и новее) сама дошлёт только недостающие части"
+                + (peerSvc ? "." : ". Если у него версия старше или ZX-SMS на iPhone — дозапрос не сработает."));
+        AlertDialog.Builder b = new ZxDialog(this).setTitle("ПРИШЛО НЕ ЦЕЛИКОМ").setMessage(sb.toString())
+                .setNeutralButton("ЖДАТЬ", null);
+        if (canAsk) b.setPositiveButton("ДОЗАПРОСИТЬ", (d, w) -> {
+            if (!canSend()) return;
+            boolean[] miss = new boolean[p0.total];
+            for (int i = 0; i < p0.total; i++) miss[i] = !p0.have[i];
+            Sender.sendNack(this, chat.phone, p0.mid >> 3, p0.total, miss);
+            showReport("0 OK — ПОПРОСИЛ ДОСЛАТЬ " + (p0.total - p0.got) + " ЧАСТ.");
+        });
+        b.setNegativeButton("ОТБРОСИТЬ", (d, w) -> {
                     Db.get(this).dropPending(k);
                     refresh();
                     showReport("0 OK — НЕДОСОБРАННОЕ ОТБРОШЕНО");
@@ -315,8 +375,17 @@ public class ChatActivity extends Activity {
             return;
         }
         int bits;
+        boolean en = false;
         try {
-            bits = Zx.codec(this).bitLength(t);
+            ZxCodec cd = Zx.codec(this);
+            bits = cd.bitLength(t);
+            if (peerNew && cd.hasEnglish() && t.length() >= 8) { // латиница — английским словарём, если короче
+                int eb = cd.englishBitLength(t);
+                if (eb < bits) {
+                    bits = eb;
+                    en = true;
+                }
+            }
         } catch (Exception e) {
             stats.setText("ОШИБКА КОДЕКА");
             return;
@@ -335,7 +404,7 @@ public class ChatActivity extends Activity {
         }
         stats.setText((tooLong ? "СЛИШКОМ ДЛИННО! МАКС " + ZxCodec.MAX_PARTS + " SMS" : "ZX: " + parts + " SMS")
                 + "  │  ОБЫЧНАЯ: " + plain + " SMS\n"
-                + t.length() + " СИМВ • " + bits + " БИТ • ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА " + fill + "%");
+                + t.length() + " СИМВ • " + bits + " БИТ • " + (en ? "АНГЛ. СЛОВАРЬ • " : "") + "ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА " + fill + "%");
         stats.setTextColor(tooLong ? Zx.B_RED : (parts < plain ? Zx.B_GREEN : Zx.B_YELLOW));
         sendBtn.setEnabled(!tooLong);
     }
@@ -345,7 +414,7 @@ public class ChatActivity extends Activity {
         new ZxDialog(this).setTitle("КАРТИНКА")
                 .setItems(new String[]{"ЗАГР — ФОТО ИЛИ КАРТИНКА ИЗ ГАЛЕРЕИ", "РИС — НАРИСОВАТЬ ПАЛЬЦЕМ (ВЕКТОР)"}, (d, w) -> {
                     if (w == 0) pickImage();
-                    else DrawDialog.show(this, (stream, parts) -> {
+                    else DrawDialog.show(this, peerNew ? 1 : 0, (stream, parts) -> {
                         if (!canSend()) return;
                         ZxImage.Fit f = new ZxImage.Fit();
                         f.stream = stream;
@@ -385,12 +454,59 @@ public class ChatActivity extends Activity {
         else beacon();
     }
 
-    /** «ГДЕ Я»: координаты со спутников (без интернета) — в поле ввода; дописать и нажать ПУСК. */
+    /** «ГДЕ Я»: координаты в поле ввода или SOS-маяк (координаты обычной SMS каждые N минут). */
     private void where() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
             return;
         }
+        boolean sosHere = SosService.activeFor(this, k);
+        String[] items = {"КООРДИНАТЫ В СООБЩЕНИЕ",
+                sosHere ? "ОСТАНОВИТЬ SOS-МАЯК" : "SOS-МАЯК: КООРДИНАТЫ ПО РАСПИСАНИЮ"};
+        new ZxDialog(this).setTitle("ГДЕ Я").setItems(items, (d, w) -> {
+            if (w == 0) whereInsert();
+            else if (sosHere) {
+                SosService.stop(this);
+                showReport("0 OK — SOS-МАЯК ОСТАНОВЛЕН");
+            } else sosDialog();
+        }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    private void sosDialog() {
+        final int[] mins = {5, 15, 30, 60};
+        String[] items = {"КАЖДЫЕ 5 МИНУТ", "КАЖДЫЕ 15 МИНУТ", "КАЖДЫЕ 30 МИНУТ", "КАЖДЫЙ ЧАС"};
+        new ZxDialog(this).setTitle("SOS-МАЯК: КАК ЧАСТО?")
+                .setItems(items, (d, w) -> new ZxDialog(this).setTitle("SOS-МАЯК → " + chat.title())
+                        .setMessage("Через полминуты (поймать спутники) и потом " + items[w].toLowerCase(Locale.ROOT)
+                                + " уходит обычная SMS «SOS! Я здесь: широта, долгота» — её поймёт любой телефон.\n\n"
+                                + "Работает без интернета и с выключенным экраном, сам выключится через 12 часов. "
+                                + "Остановить — СТОП в уведомлении или здесь же, в ГДЕ Я. Каждая отправка — 1 SMS.")
+                        .setPositiveButton("ВКЛЮЧИТЬ", (d2, w2) -> {
+                            if (!canSend()) return;
+                            SosService.start(this, k, chat.phone, mins[w]);
+                            showReport("0 OK — SOS-МАЯК ВКЛЮЧЁН");
+                        })
+                        .setNegativeButton("ОТМЕНА", null).show())
+                .setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    /** Расстояние и направление от меня до точки из сообщения (по GPS, без интернета). */
+    private void distanceTo(double lat, double lon) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+            return;
+        }
+        Locator.get(this, l -> {
+            float[] r = new float[2];
+            android.location.Location.distanceBetween(l.getLatitude(), l.getLongitude(), lat, lon, r);
+            new ZxDialog(this).setTitle("ДО ТОЧКИ")
+                    .setMessage(Locator.describe(r[0], r[1], l.hasAccuracy() ? l.getAccuracy() : -1))
+                    .setPositiveButton("НА КАРТЕ", (d, w) -> Locator.openMap(this, lat, lon))
+                    .setNegativeButton("OK", null).show();
+        });
+    }
+
+    private void whereInsert() {
         Locator.get(this, l -> {
             insertText(Locator.format(l));
             int bits = Zx.codec(this).bitLength(input.getText().toString());
@@ -574,11 +690,12 @@ public class ChatActivity extends Activity {
     private void moreSendModes() {
         final String t = input.getText().toString().trim();
         final String[] items = {
+                "⏰ ОТПРАВИТЬ ПОЗЖЕ...",
                 "ОБЫЧНОЙ SMS (БЕЗ ZX)",
                 "ВРУЧНУЮ: ПОКАЗАТЬ КАДРЫ (СПУТНИКОВЫЙ ТЕЛЕФОН)",
                 "ВСТАВИТЬ ПРИНЯТЫЕ КАДРЫ ИЗ БУФЕРА"};
         new ZxDialog(this).setTitle("ДРУГИЕ РЕЖИМЫ").setItems(items, (d, w) -> {
-            if (w == 2) {
+            if (w == 3) {
                 pasteFrames();
                 return;
             }
@@ -586,9 +703,49 @@ public class ChatActivity extends Activity {
                 Toast.makeText(this, "Сначала напиши текст", Toast.LENGTH_SHORT).show();
                 return;
             }
-            if (w == 0) sendPlainDialog(t);
+            if (w == 0) sendLaterDialog(t);
+            else if (w == 1) sendPlainDialog(t);
             else manualSend(t);
         }).show();
+    }
+
+    /** Отложенная отправка: уйдёт сама в нужное время, даже если приложение закрыто. Без сети — ждёт сеть. */
+    private void sendLaterDialog(final String t) {
+        final java.util.Calendar now = java.util.Calendar.getInstance();
+        final java.util.Calendar tm = (java.util.Calendar) now.clone();
+        tm.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        tm.set(java.util.Calendar.HOUR_OF_DAY, 9);
+        tm.set(java.util.Calendar.MINUTE, 0);
+        tm.set(java.util.Calendar.SECOND, 0);
+        final long[] at = {now.getTimeInMillis() + 30 * 60_000L, now.getTimeInMillis() + 3600_000L,
+                now.getTimeInMillis() + 3 * 3600_000L, tm.getTimeInMillis()};
+        String[] items = {"ЧЕРЕЗ 30 МИНУТ", "ЧЕРЕЗ 1 ЧАС", "ЧЕРЕЗ 3 ЧАСА", "ЗАВТРА В 9:00", "ВЫБРАТЬ ВРЕМЯ..."};
+        new ZxDialog(this).setTitle("⏰ ОТПРАВИТЬ ПОЗЖЕ").setItems(items, (d, w) -> {
+            if (w < 4) {
+                sendAt(t, at[w]);
+                return;
+            }
+            new android.app.TimePickerDialog(this, (tp, hh, mm) -> {
+                java.util.Calendar c = java.util.Calendar.getInstance();
+                c.set(java.util.Calendar.HOUR_OF_DAY, hh);
+                c.set(java.util.Calendar.MINUTE, mm);
+                c.set(java.util.Calendar.SECOND, 0);
+                if (c.getTimeInMillis() <= System.currentTimeMillis()) c.add(java.util.Calendar.DAY_OF_MONTH, 1);
+                sendAt(t, c.getTimeInMillis());
+            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true).show();
+        }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    private void sendAt(String t, long at) {
+        if (!canSend()) return;
+        try {
+            Sender.sendBest(this, k, chat.phone, t, null, at);
+            input.setText("");
+            showReport("0 OK — УЙДЁТ " + new java.text.SimpleDateFormat("dd.MM В HH:mm", Locale.US).format(new java.util.Date(at)));
+        } catch (IllegalArgumentException e) {
+            showReport("B Integer out of range: " + e.getMessage());
+        }
+        refresh();
     }
 
     /** Обычная SMS без сжатия: прочитает любой телефон. Длинную можно отправить отдельными SMS (без MMS). */
@@ -731,10 +888,17 @@ public class ChatActivity extends Activity {
         if (m.kind == Db.KIND_TEXT || m.kind == Db.KIND_FORMULA || m.kind == Db.KIND_BEACON || m.kind == Db.KIND_SMS) items.add("КОПИРОВАТЬ");
         if (m.kind == Db.KIND_IMAGE) items.add("ОТКРЫТЬ КАРТИНКУ");
         if (m.kind == Db.KIND_VOICE) items.add("ПРОСЛУШАТЬ");
+        if (m.scheduled()) {
+            items.add("ОТПРАВИТЬ СЕЙЧАС");
+            items.add("ОТМЕНИТЬ ОТПРАВКУ");
+        }
         if (m.out && m.status == Db.ST_ERROR) items.add("ОТПРАВИТЬ ЕЩЁ РАЗ");
         if (m.out && m.kind != Db.KIND_SMS) items.add("КАДРЫ ДЛЯ РУЧНОЙ ОТПРАВКИ");
         final double[] geo = m.kind == Db.KIND_TEXT || m.kind == Db.KIND_SMS ? Locator.find(m.text) : null;
-        if (geo != null) items.add("ОТКРЫТЬ НА КАРТЕ");
+        if (geo != null) {
+            items.add("ОТКРЫТЬ НА КАРТЕ");
+            items.add("СКОЛЬКО ДО НЕЁ И КУДА");
+        }
         if (m.out && m.err != null) items.add("ПОДРОБНЕЕ ОБ ОШИБКЕ");
         items.add("УДАЛИТЬ");
         new ZxDialog(this).setItems(items.toArray(new String[0]), (d, w) -> {
@@ -745,6 +909,17 @@ public class ChatActivity extends Activity {
                 Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show();
             } else if (it.startsWith("ОТКРЫТЬ НА")) {
                 Locator.openMap(this, geo[0], geo[1]);
+            } else if (it.startsWith("СКОЛЬКО")) {
+                distanceTo(geo[0], geo[1]);
+            } else if (it.equals("ОТПРАВИТЬ СЕЙЧАС")) {
+                Db.get(this).schedule(m.id, 0);
+                Db.get(this).setStatus(m.id, Db.ST_SENDING, null);
+                Sender.kick(this);
+                refresh();
+            } else if (it.startsWith("ОТМЕНИТЬ")) {
+                Db.get(this).deleteMsg(m.id);
+                showReport("0 OK — ОТПРАВКА ОТМЕНЕНА");
+                refresh();
             } else if (it.startsWith("КАДР")) {
                 List<String> fr = null;
                 try {
@@ -863,6 +1038,7 @@ public class ChatActivity extends Activity {
     }
 
     private void imageDialog(final Bitmap src) {
+        final int vfmt = peerNew ? 1 : 0; // рисунок fmt 1 — только тому, кто его прочтёт
         final int sw = src.getWidth(), sh = src.getHeight();
         final int[] px = new int[sw * sh];
         src.getPixels(px, 0, sw, 0, 0, sw, sh);
@@ -978,7 +1154,7 @@ public class ChatActivity extends Activity {
                         f = cache.fits.get(key);
                     }
                     if (f == null && !cache.fits.containsKey(key)) {
-                        f = v ? ZxVector.fit(px, sw, sh, parts, fr -> {
+                        f = v ? ZxVector.fit(px, sw, sh, parts, vfmt, fr -> {
                             if (shownNow) h.post(() -> {
                                 if (gen == dlgGen) info.setText("LOADING... ПЕРЕРИСОВЫВАЮ В ВЕКТОР " + (int) (fr * 100) + "%");
                             });
@@ -1317,11 +1493,13 @@ public class ChatActivity extends Activity {
             if (m.out) {
                 switch (m.status) {
                     case Db.ST_SENDING:
-                        st = "ОТПРАВКА " + m.sent + "/" + m.parts + (m.err != null ? " • " + m.err : "...");
+                        st = m.scheduled() ? m.err + " • ДЕРЖИ — МЕНЮ"
+                                : "ОТПРАВКА " + m.sent + "/" + m.parts + (m.err != null ? " • " + m.err : "...");
                         bg = Zx.BUB_OUT;
                         break;
                     case Db.ST_SENT: st = "ОТПРАВЛЕНО"; bg = Zx.BUB_OUT; break;
                     case Db.ST_DELIVERED: st = "ДОСТАВЛЕНО"; bg = Zx.BUB_OUT_OK; break;
+                    case Db.ST_READ: st = "ПРОЧИТАНО"; bg = Zx.BUB_OUT_OK; break;
                     default:
                         st = "ОШИБКА: " + (m.err == null ? "?" : m.err) + "\nДЕРЖИ ДЛЯ ПОВТОРА";
                         bg = Zx.BUB_ERR;

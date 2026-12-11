@@ -41,6 +41,11 @@ public final class DrawDialog {
     }
 
     public static void show(final Context c, final Done done) {
+        show(c, 0, done);
+    }
+
+    /** fmt — формат рисунка: 1 (плотнее) только для собеседника с ZX-SMS 3.8+. */
+    public static void show(final Context c, final int fmt, final Done done) {
         final Dialog d = new Dialog(c, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         final List<Stroke> strokes = new ArrayList<>();
         final int[] state = {0, 1, 0xFFFFFF}; // цвет кисти, толщина, фон
@@ -124,7 +129,7 @@ public final class DrawDialog {
                 clear.setEnabled(false);
                 return;
             }
-            int bits = stream(strokes, state[2]).n, parts = ZxCodec.partsFor(bits);
+            int bits = stream(strokes, state[2], fmt).n, parts = ZxCodec.partsFor(bits);
             boolean over = parts > MAX_PARTS;
             info.setText((over ? "СЛИШКОМ МНОГО: " : "") + parts + " SMS • " + bits + " БИТ • ЛИНИЙ: " + strokes.size()
                     + "\nПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА " + (100 * (bits - (parts - 1) * ZxCodec.PAYLOAD_BITS) / ZxCodec.PAYLOAD_BITS) + "%"
@@ -160,7 +165,7 @@ public final class DrawDialog {
                     .setPositiveButton("ЗАКРЫТЬ", (dd, w) -> d.dismiss()).setNegativeButton("НЕТ", null).show();
         });
         send.setOnClickListener(v -> {
-            ZxCodec.BitOut s = stream(strokes, state[2]);
+            ZxCodec.BitOut s = stream(strokes, state[2], fmt);
             d.dismiss();
             done.send(s, ZxCodec.partsFor(s.n));
         });
@@ -202,8 +207,10 @@ public final class DrawDialog {
         return d;
     }
 
-    static ZxCodec.BitOut stream(List<Stroke> strokes, int bgColor) {
-        return ZxVector.stream(drawing(strokes, bgColor));
+    static ZxCodec.BitOut stream(List<Stroke> strokes, int bgColor, int fmt) {
+        ZxVector.Drawing d = drawing(strokes, bgColor);
+        d.fmt = fmt;
+        return ZxVector.stream(d);
     }
 
     /** Упростить штрих (Дуглас-Пекер, полклетки) и округлить до клеток сетки. */

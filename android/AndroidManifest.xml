@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ru.pokrova.zxsms"
-    android:versionCode="13"
-    android:versionName="3.7">
+    android:versionCode="14"
+    android:versionName="3.8">
 
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
 
@@ -23,6 +23,9 @@
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
@@ -106,5 +109,17 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <receiver android:name=".StatusReceiver" android:exported="false" />
+
+        <!-- после перезагрузки: отложенные сообщения и ожидание сети -->
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- SOS-маяк: координаты обычной SMS по расписанию, в том числе с выключенным экраном -->
+        <service android:name=".SosService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
     </application>
 </manifest>

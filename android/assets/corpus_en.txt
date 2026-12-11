@@ -1,0 +1,300 @@
+## ZX-SMS English corpus v1. One line = one message. Change only together with ZxCodec.CAPS!
+Hi!
+Hello!
+Hey, how are you?
+Hi, how are you doing?
+I'm fine, thanks. And you?
+I'm good, thank you.
+Not bad, thanks for asking.
+All good here.
+Everything is fine, don't worry.
+Yes
+No
+OK
+Okay, sounds good.
+Sure, no problem.
+Thanks!
+Thank you so much!
+Thanks a lot for your help.
+You're welcome.
+No worries.
+Sorry, I didn't see your message.
+Sorry, I'm late.
+Sorry for the delay.
+I'm sorry, I can't make it today.
+Where are you?
+Where are you now?
+I'm at home.
+I'm at work.
+I'm on my way.
+I'm on my way, I'll be there in 15 minutes.
+I'll be there in 10 minutes.
+I'll be home soon.
+I'm almost there.
+I just arrived.
+I'm here, where are you?
+I'm waiting for you at the entrance.
+Wait for me, please.
+Can you call me?
+Call me when you can.
+Call me back, please.
+I can't talk right now, I'll call you later.
+I'll call you back in an hour.
+I'm in a meeting, I'll text you later.
+Text me when you get home.
+Let me know when you arrive.
+Let me know if you need anything.
+What time is it?
+What time do we meet?
+Let's meet at 6 pm.
+Let's meet tomorrow at 10 am.
+See you tomorrow!
+See you soon!
+See you later.
+See you at the station.
+Meet me at the bus stop.
+Good morning!
+Good night!
+Good evening.
+Have a nice day!
+Have a good weekend!
+Happy birthday! I wish you all the best!
+Happy New Year!
+Merry Christmas!
+Congratulations!
+Good luck!
+Take care.
+Love you.
+Miss you.
+I miss you so much.
+How was your day?
+How is it going?
+What are you doing?
+What's up?
+Nothing much, just relaxing.
+I'm busy right now.
+I'm free after 5.
+Are you free tonight?
+Are you coming?
+Are you at home?
+Are you okay?
+Is everything alright?
+Did you get my message?
+Did you eat?
+Have you seen my keys?
+Do you need anything from the store?
+Can you buy some bread and milk?
+Please buy bread, milk, eggs and some fruit.
+I need to go to the shop.
+I'm going to the supermarket, do you need anything?
+Don't forget to take your phone.
+Don't forget your keys.
+Don't forget to take the medicine.
+Please turn off the stove.
+I left the door open, can you close it?
+The kids are at school.
+I'll pick up the kids from school.
+Can you pick me up at the station?
+I'll pick you up at 7.
+The train is delayed by 20 minutes.
+The bus is late.
+I missed the bus.
+I'm stuck in traffic.
+There is a lot of traffic today.
+The road is closed.
+My phone is almost dead.
+My battery is low, I'll text you later.
+There's no signal here.
+The internet is not working.
+No internet, only SMS works here.
+I have no mobile data.
+I'm out of money on my phone.
+Please top up my phone.
+Send me the address, please.
+What is the address?
+The address is 15 Lenin Street, apartment 42.
+I'll send you the location.
+I'm here: 44.61623, 33.52528
+Here are my coordinates.
+I'm lost, can you help me?
+I'm at the hospital.
+I don't feel well.
+I have a headache.
+I have a cold.
+Call an ambulance!
+Help!
+SOS, I need help.
+It's urgent, call me now.
+Everything is fine, I'm safe.
+I'm safe, don't worry.
+The weather is great today.
+It's raining.
+It's cold outside, wear a jacket.
+It's very hot today.
+It's snowing!
+The sea is calm today.
+Let's go to the beach.
+Let's go for a walk.
+Do you want to grab a coffee?
+Let's have lunch together.
+Dinner is ready!
+What do you want for dinner?
+I'm hungry.
+I'm tired.
+I'm going to bed.
+I'm sleeping, text me tomorrow.
+Wake me up at 7, please.
+I overslept, sorry!
+I'll be late for work.
+I'm working from home today.
+The meeting is moved to 3 pm.
+The meeting is cancelled.
+Please send me the documents.
+I sent you the file.
+Did you receive the email?
+Check your email, please.
+I'll do it tomorrow.
+I'll do it as soon as possible.
+Done!
+It's done.
+Not yet.
+Maybe later.
+I don't know.
+I think so.
+I don't think so.
+I agree.
+I'm not sure.
+That's great!
+That's awesome!
+That's too bad.
+Oh no!
+Really?
+Wow!
+Haha, that's funny.
+Lol
+OMG
+Btw, did you see the news?
+I'll tell you later.
+Long story, I'll explain when we meet.
+Can we talk?
+We need to talk.
+I need your help with something.
+Could you help me, please?
+Of course, I'll help you.
+How much does it cost?
+It costs 500 rubles.
+I'll pay you back tomorrow.
+I sent you the money.
+Did you get the money?
+The price is too high.
+It's cheap.
+Where did you buy it?
+Is the shop open?
+The shop is closed today.
+The pharmacy is open until 9 pm.
+I'm at the doctor.
+My appointment is at 11:30.
+The flight is on time.
+I'm at the airport.
+I just landed.
+The plane is delayed.
+I booked the tickets.
+The hotel is very nice.
+We are having a great time.
+Send me some photos!
+I'll send you a picture.
+Look at this!
+Did you watch the game?
+Who won?
+We won!
+They lost 2:1.
+What are your plans for the weekend?
+We are going to the mountains.
+We are going fishing.
+I'm at the gym.
+I'm going for a run.
+Let's play football tonight.
+The concert starts at 8.
+The movie was great.
+Do you want to come with us?
+Count me in!
+I can't, sorry.
+Next time for sure.
+Say hi to your mom.
+Tell him to call me.
+Ask her if she is coming.
+My mom says hello.
+Grandma is coming tomorrow.
+Our cat is sick.
+The dog needs a walk.
+I'm cooking dinner.
+The water is off today.
+The electricity is off.
+The lights are out in our area.
+Charge your phone while you can.
+Keep your phone on.
+I'll be offline for a while.
+I'm back.
+I'm home now.
+I got home safely.
+Text me when you're home safe.
+Good night, sweet dreams.
+Sleep well.
+Talk to you tomorrow.
+Bye!
+Bye, see you!
+Message received.
+Got it, thanks.
+Understood.
+I'll be there.
+On my way!
+Five minutes.
+Please hurry up.
+Take your time.
+No rush.
+Be careful on the road.
+Drive safely.
+Let me check and I'll get back to you.
+I'll think about it.
+Why not?
+Why?
+When?
+Who?
+How?
+How much?
+How long will it take?
+About an hour.
+It will take two days.
+Thank you for everything.
+I really appreciate it.
+I'm proud of you.
+You did a great job!
+Well done!
+Keep going!
+Don't give up.
+Everything will be fine.
+I believe in you.
+I'm sorry for your loss.
+Get well soon!
+Feel better soon.
+Do you have time tomorrow morning?
+I'm available on Monday.
+Tuesday works for me.
+Wednesday or Thursday?
+Friday evening is fine.
+Saturday at noon?
+Sunday we are at home.
+In January we are going on vacation.
+See you in February.
+March, April, May, June, July, August, September, October, November, December.
+one two three four five six seven eight nine ten
+first second third last next
+today tomorrow yesterday tonight morning afternoon evening week month year
+I would like to order a pizza.
+Can I have the bill, please?
+The password is on the router.
+Please restart the computer.
+The app is not working.
+Update the app, please.
+Install ZX-SMS, it compresses SMS and works without internet.
+This message was sent with ZX-SMS.

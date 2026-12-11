@@ -496,7 +496,8 @@ public class MainActivity extends Activity {
                 "ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ: " + onOff(Sender.autoPlain(this)),
                 "SIM ДЛЯ ОТПРАВКИ",
                 "ТОЛЬКО ЭТА SIM: " + onOff(Sender.onlySim(this)),
-                "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ")};
+                "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ"),
+                "ОТЧЁТ О ПРОЧТЕНИИ: " + onOff(ChatActivity.readReceipts(this))};
         submenu("НАСТРОЙКИ", items, (d, w) -> {
             switch (w) {
                 case 0: myName(); return;
@@ -518,6 +519,17 @@ public class MainActivity extends Activity {
                     }
                     Zx.prefs(this).edit().putBoolean("pixelMsgs", !px).apply();
                     break;
+                case 6: {
+                    boolean on = !ChatActivity.readReceipts(this);
+                    Zx.prefs(this).edit().putBoolean("readReceipts", on).apply();
+                    if (on) textDialog("ОТЧЁТ О ПРОЧТЕНИИ",
+                            "Когда вы открываете чат с новыми сообщениями, собеседник увидит у себя «ПРОЧИТАНО».\n\n"
+                                    + "Это 1 SMS за пачку прочитанного (до 16 сообщений, через 15 секунд после последнего) — "
+                                    + "по цене вашего тарифа. Уходит только тем, у кого ZX-SMS 3.8 и новее.\n\n"
+                                    + "Ваши «ПРОЧИТАНО» приходят независимо от этой настройки — если её включил собеседник.", Zx.B_WHITE);
+                    else Toast.makeText(this, "Отчёты о прочтении не отправляются", Toast.LENGTH_SHORT).show();
+                    break;
+                }
             }
             menuSettings();
         }, this::menu);
@@ -531,6 +543,8 @@ public class MainActivity extends Activity {
                 "БЕЗОПАСНОСТЬ",
                 "КАК ЭТО РАБОТАЕТ",
                 "ЕСЛИ SMS НЕ УХОДЯТ (OPPO, XIAOMI...)",
+                "ЧТО ПОМОГАЕТ: ЭКОНОМИЯ И СВЯЗЬ",
+                "СЧЁТЧИК SMS",
                 "НАПИСАТЬ АВТОРУ"};
         submenu("ПОМОЩЬ", items, (d, w) -> {
             switch (w) {
@@ -539,7 +553,9 @@ public class MainActivity extends Activity {
                 case 2: privacy(false); break;
                 case 3: about(); break;
                 case 4: sendHelp(); break;
-                case 5: writeAuthor(); break;
+                case 5: tips(); break;
+                case 6: counter(); break;
+                case 7: writeAuthor(); break;
             }
         }, this::menu);
     }
@@ -685,6 +701,47 @@ public class MainActivity extends Activity {
                         + "5. КОДИРОВКА SMS.\nСообщения → Настройки → «Кодировка» → «GSM-алфавит» или «Авто». В режиме «Юникод» каждая ZX-SMS стоит 3 SMS.\n\n"
                         + "6. ЛИМИТ ANDROID.\nAndroid просит подтверждение, если приложение шлёт больше 30 SMS за 30 минут — нажмите «Разрешить всегда».\n\n"
                         + "Точную причину видно в МЕНЮ → ЖУРНАЛ ОТПРАВКИ (коды ошибок оператора).", Zx.B_WHITE);
+    }
+
+    /** Что помогает: как платить меньше и как связаться, когда связь плохая. */
+    private void tips() {
+        textDialog("ЧТО ПОМОГАЕТ",
+                "ЭКОНОМИЯ\n\n"
+                        + "• ПАКЕТ SMS У ОПЕРАТОРА. Посмотрите в приложении оператора: часто SMS-пакет или безлимит на SMS стоит дешевле поштучных. "
+                        + "У Т2 в «Центре обмена» неизрасходованные минуты и гигабайты можно обменять, в том числе на безлимит SMS; "
+                        + "на «Маркете Т2» SMS можно купить у других абонентов.\n\n"
+                        + "• «ОБЫЧНОЙ SMS, ЕСЛИ ДЕШЕВЛЕ» (НАСТРОЙКИ). Короткое уйдёт обычной SMS, длинное — через ZX: всегда минимум.\n\n"
+                        + "• ДЛИННОЕ ВЫГОДНЕЕ. Одна ZX-SMS вмещает ~300–360 русских букв против 70 у обычной.\n\n"
+                        + "• ЛАТИНИЦА. Если у собеседника ZX-SMS 3.8+, английский текст сжимается своим словарём: ~350 букв в одной SMS.\n\n"
+                        + "• КАРТИНКИ: РИСУНОК (ВЕКТОР) обычно в разы дешевле фото — схема, план, подпись.\n\n"
+                        + "СВЯЗЬ\n\n"
+                        + "• НЕТ СЕТИ — НЕ БЕДА. ZX-SMS не теряет сообщение: ждёт сеть до суток и отправит сам (в пузыре — «ЖДУ СЕТЬ»).\n\n"
+                        + "• ДОШЛО НЕ ВСЁ. Нажмите жёлтую строку «ПРИНЯТО 2 ИЗ 3» › ДОЗАПРОСИТЬ: ZX-SMS собеседника (3.8+) дошлёт только недостающие части.\n\n"
+                        + "• ОТПРАВИТЬ ПОЗЖЕ. Долгое нажатие на ПУСК › ОТПРАВИТЬ ПОЗЖЕ. Удобно, если сеть появляется в определённое время или ночью SMS дешевле.\n\n"
+                        + "• ГДЕ Я и SOS. Кнопка ГДЕ Я: координаты по спутникам без интернета или SOS-маяк — координаты обычной SMS каждые N минут.\n\n"
+                        + "• СВОЁ ШИФРОВАНИЕ. Встроенного шифрования нет (это лицензируемая деятельность), но можно зашифровать текст "
+                        + "в отдельной программе и вставить его в строку ввода — ZX-SMS передаст как есть.\n\n"
+                        + "• СПУТНИКОВЫЙ ИЛИ ЧУЖОЙ ТЕЛЕФОН. Долгое нажатие на ПУСК › ВРУЧНУЮ: кадры можно отправить любым способом.", Zx.B_WHITE);
+    }
+
+    /** Счётчик: сколько SMS ушло за месяц и всего, и сколько сэкономило сжатие. */
+    private void counter() {
+        java.util.Calendar m = java.util.Calendar.getInstance();
+        m.set(java.util.Calendar.DAY_OF_MONTH, 1);
+        m.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        m.set(java.util.Calendar.MINUTE, 0);
+        m.set(java.util.Calendar.SECOND, 0);
+        long[] mon = Db.get(this).stats(m.getTimeInMillis()), all = Db.get(this).stats(0);
+        int svc = Zx.prefs(this).getInt("svc" + new java.text.SimpleDateFormat("yyyyMM", java.util.Locale.US).format(new java.util.Date()), 0);
+        textDialog("СЧЁТЧИК SMS", counterBlock("ЭТОТ МЕСЯЦ", mon) + "  служебных (прочитано, дозапрос): " + svc + "\n\n"
+                + counterBlock("ВСЁ ВРЕМЯ", all)
+                + "\nСчитаются SMS, которые ушли из ZX-SMS (с повторами и досылкой). «Сэкономлено» — только для текста и формул: "
+                + "сколько обычных SMS понадобилось бы без сжатия. Цена SMS — по вашему тарифу.", Zx.B_GREEN);
+    }
+
+    private static String counterBlock(String title, long[] s) {
+        return title + "\n  отправлено SMS: " + s[0] + "\n  из них ZX: " + s[1] + " (сообщений: " + s[2] + ")\n  сэкономлено SMS: " + s[3]
+                + "\n  принято ZX-SMS: " + s[4] + "\n";
     }
 
     private void sendLog() {

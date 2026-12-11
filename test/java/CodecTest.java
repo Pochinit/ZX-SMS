@@ -46,7 +46,7 @@ public final class CodecTest {
     }
 
     public static void main(String[] args) throws Exception {
-        ZxCodec c = new ZxCodec(read("corpus.txt"), read("formulas.txt"));
+        ZxCodec c = new ZxCodec(read("corpus.txt"), read("formulas.txt"), read("corpus_en.txt"));
         if (args.length == 2 && args[0].equals("--verify")) {
             verify(c, Paths.get(args[1]));
         } else {
@@ -160,6 +160,28 @@ public final class CodecTest {
         }
         check((System.nanoTime() - t0) / 1_000_000 < 3000, "обрезанный и мусорный поток — декодер не зависает");
 
+        section("3.8: метка возможностей, служебные, английский, рисунки fmt 1");
+        check(c.decodeFrames(c.encode("Привет").frames).caps == ZxCodec.CAPS, "короткое сообщение несёт метку 3.8");
+        boolean[] old = new boolean[ZxCodec.PAYLOAD_BITS];
+        check(ZxCodec.capsOf(old) == 0, "старый кадр (нули в хвосте) — метки нет");
+        ZxCodec.Content rd = c.decodeFrames(c.encodeRead(new int[]{5, 6}).frames);
+        check(rd.type == ZxCodec.TYPE_SERVICE && rd.svc == ZxCodec.SVC_READ && rd.mids.length == 2 && rd.mids[1] == 6, "«прочитано»: два номера");
+        ZxCodec.Content nk = c.decodeFrames(c.encodeNack(4000, 32, new boolean[32]).frames);
+        check(nk.svc == ZxCodec.SVC_NACK && nk.mid == 4000 && nk.total == 32, "«дошли не все»: 32 части");
+        for (String s : EN) {
+            ZxCodec.Content en = c.decodeFrames(c.encodeEnglish(s).frames);
+            check(en.svc == ZxCodec.SVC_EN && s.equals(en.text), "английский «" + preview(s) + "»");
+        }
+        String lng = "Hey John, I'm stuck at the station, the train is cancelled. Could you pick me up around 7 pm? My phone battery is almost dead.";
+        check(c.englishBitLength(lng) * 2 < c.bitLength(lng), "английский словарь вдвое плотнее русского на английском тексте");
+        check(c.encodeBest("Привет, как дела?", true).frames.size() == 1 && c.decodeFrames(c.encodeBest("Привет, как дела?", true).frames).svc == -1,
+                "русский текст по-прежнему русским словарём");
+        ZxVector.Drawing h1 = handDrawing();
+        h1.fmt = 1;
+        ZxCodec.Content hv = c.decodeFrames(c.pack(ZxVector.stream(h1)).frames);
+        check(hv.drawing.fmt == 1 && hv.drawing.shapes.size() == h1.shapes.size(), "рисунок fmt 1 туда-обратно");
+        check(ZxVector.stream(h1).n <= ZxVector.stream(handDrawing()).n + 8, "fmt 1 не длиннее fmt 0 на ручном рисунке");
+
         section("Голос (контейнер Codec2, без самого кодека)");
         for (int mode = 0; mode <= 1; mode++) {
             ZxVoice.Voice v = testVoice(mode, 60);
@@ -184,6 +206,15 @@ public final class CodecTest {
         lines.add(row("vector", fingerprint(c.decodeFrames(vec.frames)), vec.frames));
         ZxCodec.Encoded vh = c.pack(ZxVector.stream(handDrawing()));
         lines.add(row("vector", fingerprint(c.decodeFrames(vh.frames)), vh.frames));
+        ZxCodec.Encoded v1 = c.pack(ZxVector.fit(testImage(), 160, 120, 2, 1, null).stream);
+        lines.add(row("vector", fingerprint(c.decodeFrames(v1.frames)), v1.frames));
+        ZxVector.Drawing hd1 = handDrawing();
+        hd1.fmt = 1;
+        ZxCodec.Encoded vh1 = c.pack(ZxVector.stream(hd1));
+        lines.add(row("vector", fingerprint(c.decodeFrames(vh1.frames)), vh1.frames));
+        for (String s : EN) lines.add(row("english", ZxCodec.normalize(s), c.encodeEnglish(s).frames));
+        lines.add(row("read", "1,4095,77", c.encodeRead(new int[]{1, 4095, 77}).frames));
+        lines.add(row("nack", "123:5:01001", c.encodeNack(123, 5, new boolean[]{false, true, false, false, true}).frames));
         ZxCodec.Encoded ve = c.pack(c.voiceStream(testVoice(1, 40)));
         lines.add(row("voice", fingerprint(c.decodeFrames(ve.frames)), ve.frames));
         Files.createDirectories(out.toAbsolutePath().getParent());
@@ -210,11 +241,32 @@ public final class CodecTest {
                 case "voice":
                     got = fingerprint(ct);
                     break;
+                case "read":
+                case "nack":
+                    got = service(ct);
+                    break;
                 default:
                     got = ct.text;
             }
             check(expected.equals(got), p[0] + " «" + preview(expected) + "»");
         }
+    }
+
+    static final String[] EN = {
+            "Hey John, I'm stuck at the station, the train is cancelled. Could you pick me up around 7 pm?",
+            "ok",
+            "Mixed: привет and hello, 12:30 — see you!"};
+
+    /** Служебное сообщение строкой: «прочитано» — номера через запятую, «дошли не все» — mid:total:маска. */
+    static String service(ZxCodec.Content ct) {
+        StringBuilder sb = new StringBuilder();
+        if (ct.svc == ZxCodec.SVC_READ) {
+            for (int m : ct.mids) sb.append(sb.length() > 0 ? "," : "").append(m);
+        } else {
+            sb.append(ct.mid).append(':').append(ct.total).append(':');
+            for (boolean b : ct.missing) sb.append(b ? '1' : '0');
+        }
+        return sb.toString();
     }
 
     /** Рисунок «пальцем»: две линии разной толщины, точка и сглаженная заливка. */

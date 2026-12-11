@@ -17,7 +17,10 @@ import java.util.List;
  *
  * Кадр v3 (990 бит): [версия 3][id 12][часть 5][всего-1 5][данные 957][CRC-8 8]   — до 32 SMS
  * Кадр v2 (990 бит): [версия 3][id 12][часть 4][всего-1 4][данные 959][CRC-8 8]   — до 16 SMS
- * Поток v3: [тип 3 бита: 0 текст, 1 картинка, 2 формула, 3 голос, 4 маяк][...]
+ * Поток v3: [тип 3 бита: 0 текст, 1 картинка, 2 формула, 3 голос, 4 маяк, 5 рисунок, 6 служебное][...]
+ * Служебное (6): [вид 3 бита: 0 «прочитано», 1 «дошли не все части», 2 текст по-английски][...]
+ * Метка возможностей (3.8+): последние 16 бит последнего кадра = 0xC5A и маска 4 бита, если поток
+ * туда не дошёл. Старые версии её не видят (арифметический декодер не читает хвост после конца потока).
  * Поток v2: [тип 1 бит: 0 текст, 1 картинка DCT][...]
  *
  * Не зависит от Android — тестируется на обычной JVM.
@@ -40,7 +43,11 @@ public final class ZxCodec {
     private static final int V2_HDR = 3 + 12 + 4 + 4, V2_PAYLOAD = FRAME_BITS - V2_HDR - CRC_BITS; // 959
 
     public static final int TYPE_BITS = 3;
-    public static final int TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5;
+    public static final int TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5, TYPE_SERVICE = 6;
+    public static final int SVC_READ = 0, SVC_NACK = 1, SVC_EN = 2;
+    /** Возможности (битовая маска): 1 — читает рисунки fmt 1 и английский словарь, 2 — отвечает на «прочитано» и дозапрос. */
+    public static final int CAP_NEW = 1, CAP_SVC = 2, CAPS = CAP_NEW | CAP_SVC;
+    private static final int CAPS_MAGIC = 0xC5A, CAPS_BITS = 16;
     public static final int PLATFORM_ANDROID = 0, PLATFORM_IPHONE = 1, PLATFORM_WEB = 2;
 
     private static final String GSM_BASIC =
@@ -50,11 +57,27 @@ public final class ZxCodec {
 
     private final ZxModel text;
     private final ZxModel formula;
+    private final String enCorpus;
+    private ZxModel english;
     private final SecureRandom rnd = new SecureRandom();
 
     public ZxCodec(String corpus, String formulaCorpus) {
+        this(corpus, formulaCorpus, null);
+    }
+
+    public ZxCodec(String corpus, String formulaCorpus, String englishCorpus) {
         text = new ZxModel(corpus);
         formula = new ZxModel(formulaCorpus);
+        enCorpus = englishCorpus;
+    }
+
+    /** Английская модель строится при первой надобности (экономим время запуска). */
+    private synchronized ZxModel english() {
+        if (english == null) {
+            if (enCorpus == null) throw new IllegalStateException("нет английского словаря");
+            english = new ZxModel(enCorpus);
+        }
+        return english;
     }
 
     // ---------------- арифметический кодер (32 бит), общий для всех типов ----------------
@@ -184,6 +207,7 @@ public final class ZxCodec {
         public final List<String> frames;
         public final int bits;
         public final boolean[] stream;
+        public int mid; // номер сообщения (12 бит) — по нему приходят «прочитано» и «дошли не все»
 
         Encoded(List<String> frames, int bits, boolean[] stream) {
             this.frames = frames;
@@ -213,6 +237,11 @@ public final class ZxCodec {
         public ZxVoice.Voice voice;
         public ZxVector.Drawing drawing;    // вектор: исходные фигуры (picture — они же, нарисованные)
         public int platform;                // для маяка
+        public int svc = -1;                // вид служебного
+        public int[] mids;                  // «прочитано»: номера сообщений
+        public int mid, total;              // «дошли не все»: номер и сколько частей
+        public boolean[] missing;           // какие части не пришли
+        public int caps;                    // метка возможностей отправителя (0 — нет/старая версия)
     }
 
     public static String normalize(String t) {
@@ -256,6 +285,59 @@ public final class ZxCodec {
         formula.compress(e, f);
         e.finish();
         return pack(e.out);
+    }
+
+    // ---------------- служебные (тип 6) ----------------
+    /** «Прочитано»: до 16 номеров сообщений одним кадром. */
+    public Encoded encodeRead(int[] mids) {
+        Enc e = start(TYPE_SERVICE);
+        e.bits(SVC_READ, 3);
+        int n = Math.min(16, mids.length);
+        e.bits(n - 1, 4);
+        for (int i = 0; i < n; i++) e.bits(mids[i] & 4095, 12);
+        e.finish();
+        return pack(e.out);
+    }
+
+    /** «Дошли не все части»: какие части сообщения mid прислать ещё раз. */
+    public Encoded encodeNack(int mid, int total, boolean[] missing) {
+        Enc e = start(TYPE_SERVICE);
+        e.bits(SVC_NACK, 3);
+        e.bits(mid & 4095, 12);
+        e.bits(total - 1, 5);
+        for (int i = 0; i < total; i++) e.bits(missing[i] ? 1 : 0, 1);
+        e.finish();
+        return pack(e.out);
+    }
+
+    public boolean hasEnglish() {
+        return enCorpus != null;
+    }
+
+    public int englishBitLength(String t) {
+        Enc e = start(TYPE_SERVICE);
+        e.bits(SVC_EN, 3);
+        english().compress(e, normalize(t));
+        e.finish();
+        return e.out.n;
+    }
+
+    /** Текст английской моделью (для латиницы плотнее русской). */
+    public Encoded encodeEnglish(String t) {
+        Enc e = start(TYPE_SERVICE);
+        e.bits(SVC_EN, 3);
+        english().compress(e, normalize(t));
+        e.finish();
+        return pack(e.out);
+    }
+
+    /** Текст тем словарём, что короче: русским или (если собеседник умеет) английским. */
+    public Encoded encodeBest(String t, boolean peerEnglish) {
+        Encoded ru = encode(t);
+        if (!peerEnglish || !hasEnglish()) return ru;
+        if (englishBitLength(t) >= ru.bits) return ru;
+        Encoded en = encodeEnglish(t);
+        return en.frames.size() <= ru.frames.size() ? en : ru;
     }
 
     /** Маяк записной книжки: "у меня ZX-SMS, меня зовут ...". */
@@ -308,10 +390,14 @@ public final class ZxCodec {
                 int src = p * PAYLOAD_BITS + i;
                 f[k++] = src < bo.n && bo.b[src];
             }
+            if (p == parts - 1 && bo.n <= parts * PAYLOAD_BITS - CAPS_BITS) // метка возможностей в хвосте
+                putBits(f, k - CAPS_BITS, CAPS_MAGIC << 4 | CAPS, CAPS_BITS);
             putBits(f, k, crc8(f, k), 8);
             frames.add(PREFIX + toDigits(f));
         }
-        return new Encoded(frames, bo.n, Arrays.copyOf(bo.b, bo.n));
+        Encoded en = new Encoded(frames, bo.n, Arrays.copyOf(bo.b, bo.n));
+        en.mid = mid;
+        return en;
     }
 
     // ---------------- кадры ----------------
@@ -382,6 +468,14 @@ public final class ZxCodec {
         return all;
     }
 
+    /** Метка возможностей из склеенных частей v3 (0 — нет метки: старая версия или поток до самого конца). */
+    public static int capsOf(boolean[] all) {
+        int n = all.length;
+        if (n < CAPS_BITS) return 0;
+        int v = getBits(all, n - CAPS_BITS, CAPS_BITS);
+        return (v >> 4) == CAPS_MAGIC ? v & 15 : 0;
+    }
+
     /** Расшифровать поток версии v3. */
     public Content decodeStream(boolean[] bits, int n) {
         return decodeStream(bits, n, VERSION);
@@ -418,6 +512,20 @@ public final class ZxCodec {
                 c.drawing = ZxVector.decode(d);
                 c.picture = ZxVector.render(c.drawing, ZxVector.RENDER_SIDE);
                 break;
+            case TYPE_SERVICE:
+                c.svc = d.bits(3);
+                if (c.svc == SVC_READ) {
+                    c.mids = new int[d.bits(4) + 1];
+                    for (int i = 0; i < c.mids.length; i++) c.mids[i] = d.bits(12);
+                } else if (c.svc == SVC_NACK) {
+                    c.mid = d.bits(12);
+                    c.total = d.bits(5) + 1;
+                    c.missing = new boolean[c.total];
+                    for (int i = 0; i < c.total; i++) c.missing[i] = d.bits(1) == 1;
+                } else if (c.svc == SVC_EN) {
+                    c.text = english().decompress(d);
+                } else throw new IllegalArgumentException("неизвестный тип 6." + c.svc);
+                break;
             default:
                 throw new IllegalArgumentException("неизвестный тип " + c.type);
         }
@@ -443,7 +551,9 @@ public final class ZxCodec {
             p.add(f.payload);
         }
         boolean[] all = joinPayloads(p);
-        return decodeStream(all, all.length, fs.get(0).version);
+        Content c = decodeStream(all, all.length, fs.get(0).version);
+        if (fs.get(0).version == VERSION) c.caps = capsOf(all);
+        return c;
     }
 
     public String decode(List<String> smsFrames) {

@@ -13,7 +13,12 @@
   var PAYLOAD_BITS = FRAME_BITS - HDR_BITS - CRC_BITS; // 957
   var V2_HDR = 23, V2_PAYLOAD = FRAME_BITS - V2_HDR - CRC_BITS; // 959
   var MAX_PARTS = 32, TYPE_BITS = 3;
-  var TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5;
+  var TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5, TYPE_SERVICE = 6;
+  var SVC_READ = 0, SVC_NACK = 1, SVC_EN = 2;
+  // метка возможностей (3.8+): последние 16 бит последнего кадра = 0xC5A и уровень, если поток туда не дошёл
+  // маска: 1 — читает рисунки fmt 1 и английский словарь, 2 — отвечает на служебные (Android). iPhone ставит 1 (setCaps).
+  var CAPS = 3, CAPS_MAGIC = 0xC5A, CAPS_BITS = 16;
+  function setCaps(v) { CAPS = v; }
   var PLATFORM_ANDROID = 0, PLATFORM_IPHONE = 1, PLATFORM_WEB = 2;
 
   var GSM_BASIC = '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?' +
@@ -254,10 +259,11 @@
       var f = new Uint8Array(FRAME_BITS), k = 0;
       k = putBits(f, k, VERSION, 3); k = putBits(f, k, mid, 12); k = putBits(f, k, p, 5); k = putBits(f, k, parts - 1, 5);
       for (var i = 0; i < PAYLOAD_BITS; i++) { var src = p * PAYLOAD_BITS + i; f[k++] = src < n ? bits[src] : 0; }
+      if (p === parts - 1 && n <= parts * PAYLOAD_BITS - CAPS_BITS) putBits(f, k - CAPS_BITS, CAPS_MAGIC << 4 | CAPS, CAPS_BITS);
       putBits(f, k, crc8(f, k), 8);
       frames.push(PREFIX + toDigits(f));
     }
-    return { frames: frames, bits: n, stream: bits.slice(0, n) };
+    return { frames: frames, bits: n, stream: bits.slice(0, n), mid: mid };
   }
 
   function looksLikeFrame(s) {
@@ -301,6 +307,13 @@
       if (fr) { out.push(fr); i = j + 160; } else i = j + 1;
     }
     return out;
+  }
+
+  function capsOf(all) {
+    var n = all.length, v = 0;
+    if (n < CAPS_BITS) return 0;
+    for (var i = n - CAPS_BITS; i < n; i++) v = (v << 1) | (all[i] ? 1 : 0);
+    return (v >> 4) === CAPS_MAGIC ? v & 15 : 0;
   }
 
   function joinPayloads(payloads) {
@@ -1062,9 +1075,11 @@
   }
 
   // ---------------- общий API ----------------
-  function Codec(corpus, formulaCorpus) {
+  function Codec(corpus, formulaCorpus, englishCorpus) {
     this.model = new TextModel(corpus, 3, 2);
     this.formula = new TextModel(formulaCorpus || '', 3, 2);
+    this.enCorpus = englishCorpus || null;
+    this.en = null;
   }
   function start(type) { var e = new Enc(); e.bits(type, TYPE_BITS); return e; }
   Codec.prototype.encodeText = function (text) { var e = start(TYPE_TEXT); this.model.compress(e, normalize(text)); e.finish(); return pack(e.out.bits(), e.out.n); };
@@ -1072,6 +1087,21 @@
   Codec.prototype.encodeFormula = function (f) { var e = start(TYPE_FORMULA); this.formula.compress(e, f); e.finish(); return pack(e.out.bits(), e.out.n); };
   Codec.prototype.formulaBitLength = function (f) { var e = start(TYPE_FORMULA); this.formula.compress(e, f); e.finish(); return e.out.n; };
   Codec.prototype.encodeBeacon = function (name, platform) { var e = start(TYPE_BEACON); e.bits(platform, 2); this.model.compress(e, normalize(name)); e.finish(); return pack(e.out.bits(), e.out.n); };
+  Codec.prototype.english = function () {
+    if (!this.en) { if (!this.enCorpus) throw new Error('нет английского словаря'); this.en = new TextModel(this.enCorpus, 3, 2); }
+    return this.en;
+  };
+  Codec.prototype.encodeEnglish = function (text) { var e = start(TYPE_SERVICE); e.bits(SVC_EN, 3); this.english().compress(e, normalize(text)); e.finish(); return pack(e.out.bits(), e.out.n); };
+  Codec.prototype.encodeRead = function (mids) {
+    var e = start(TYPE_SERVICE), n = Math.min(16, mids.length); e.bits(SVC_READ, 3); e.bits(n - 1, 4);
+    for (var i = 0; i < n; i++) e.bits(mids[i] & 4095, 12);
+    e.finish(); return pack(e.out.bits(), e.out.n);
+  };
+  Codec.prototype.encodeNack = function (mid, total, missing) {
+    var e = start(TYPE_SERVICE); e.bits(SVC_NACK, 3); e.bits(mid & 4095, 12); e.bits(total - 1, 5);
+    for (var i = 0; i < total; i++) e.bits(missing[i] ? 1 : 0, 1);
+    e.finish(); return pack(e.out.bits(), e.out.n);
+  };
   Codec.prototype.voiceStream = function (v) { var e = start(TYPE_VOICE); voiceEncode(e, v); e.finish(); return { bits: e.out.bits().slice(), n: e.out.n }; };
   Codec.prototype.encodeVoice = function (v) { var s = this.voiceStream(v); return pack(s.bits, s.n); };
   Codec.prototype.encodePicture = function (fit) { return pack(fit.stream, fit.bits); };
@@ -1090,6 +1120,13 @@
     else if (r.type === TYPE_VOICE) r.voice = voiceDecode(d);
     else if (r.type === TYPE_BEACON) { r.platform = d.bits(2); r.text = this.model.decompress(d); }
     else if (r.type === TYPE_VECTOR) { r.drawing = V.decode(d); r.picture = V.render(r.drawing, V.RENDER_SIDE); }
+    else if (r.type === TYPE_SERVICE) {
+      r.svc = d.bits(3);
+      if (r.svc === SVC_READ) { r.mids = []; for (var c = d.bits(4) + 1; c > 0; c--) r.mids.push(d.bits(12)); }
+      else if (r.svc === SVC_NACK) { r.mid = d.bits(12); r.total = d.bits(5) + 1; r.missing = []; for (var j = 0; j < r.total; j++) r.missing.push(d.bits(1) === 1); }
+      else if (r.svc === SVC_EN) r.text = this.english().decompress(d);
+      else throw new Error('неизвестный тип 6.' + r.svc);
+    }
     else throw new Error('неизвестный тип ' + r.type);
     return r;
   };
@@ -1104,7 +1141,9 @@
     for (i = 0; i < frs.length; i++) got[frs[i].index] = frs[i].payload;
     for (i = 0; i < got.length; i++) if (!got[i]) throw new Error('не все части');
     var all = joinPayloads(got);
-    return this.decodeStream(all, all.length, frs[0].version);
+    var r = this.decodeStream(all, all.length, frs[0].version);
+    r.caps = frs[0].version === VERSION ? capsOf(all) : 0;
+    return r;
   };
 
 
@@ -1132,7 +1171,11 @@
     DecC.prototype.raw = function (v, n) { if (this.d.overrun()) throw new Error('вектор: поток кончился'); return this.d.bits(n); };
     DecC.prototype.over = function () { return this.d.overrun(); };
 
-    function Num() { this.zero = new Bin(); this.sign = new Bin(); this.pre = []; for (var i = 0; i < 20; i++) this.pre.push(new Bin()); }
+    function Num(tops) {
+      this.zero = new Bin(); this.sign = new Bin(); this.pre = []; this.top = null;
+      for (var i = 0; i < 20; i++) this.pre.push(new Bin());
+      if (tops) { this.top = []; for (i = 0; i < 20; i++) this.top.push(new Bin()); }
+    }
     Num.prototype.u = function (c, v) {
       var m = v + 1, nb = 0;
       while ((m >> (nb + 1)) !== 0) nb++;
@@ -1142,7 +1185,13 @@
         if (one === 0) break;
         if (++got > 24) throw new Error('вектор: число вне диапазона');
       }
-      var rest = got === 0 ? 0 : c.raw(m & ((1 << got) - 1), got);
+      var rest;
+      if (got === 0) rest = 0;
+      else if (!this.top) rest = c.raw(m & ((1 << got) - 1), got);
+      else {
+        var r = c.bit(this.top[Math.min(got, 19)], (m >> (got - 1)) & 1), low = got - 1;
+        rest = low === 0 ? r : (r << low) | c.raw(m & ((1 << low) - 1), low);
+      }
       return ((1 << got) | rest) - 1;
     };
     Num.prototype.s = function (c, v) {
@@ -1160,9 +1209,21 @@
     function log2ceil(k) { var b = 0; while ((1 << b) < k) b++; return b; }
     function tz(v) { var n = 0; while (v > 1 && (v & 1) === 0) { v >>= 1; n++; } return n; }
 
+    // fmt 1: приращения в контексте прошлых, начальные вероятности — из обучения (как PRIOR_HEX в Java)
+    var PRIOR_HEX = '168816679bcd888888ff8888888888881e79ae888888fa112347bf8888f758bb97e888888abc7da8888888888888c748abdee8888889bc9b58888888888888e7247bede88888899acdb8888888888888ce3777cabf88888b9b8c9c888888888888fc777686d888888a6b7ab8888888888888fa8a9bf88888888cc85888888888888888f918dfe888888887bdb888888888888888f9129cf888888881aab888888888888888f838aacc8888888bcadb88888888888888b959baf88888888aca5888888888888888c937cef888888887adb888888888888888c8336bdae88888877acdb8888888888888f91568cae888888adcdef8888888888888e9468bdf8888888a9abb88888888888888e8237bef888888889acc88888888888888e82249ef8888888a99ce88888888888888ff3aba9b8888888ccd67888888888888887f6777bb8888888a99bf888888888888887f588a9c8888888acbbf888888888888889f566ae88888888c89a', PRIOR = [];
+    for (var pi = 0; pi < PRIOR_HEX.length; pi++) PRIOR.push(parseInt(PRIOR_HEX.charAt(pi), 16));
+    function mag(v) { v = Math.abs(v); return v === 0 ? 0 : v <= 3 ? 1 : 2; }
+    function magA(v) { v = Math.abs(v); return v === 0 ? 0 : v <= 2 ? 1 : v <= 8 ? 2 : 3; }
+    function addNum(o, q) {
+      o.push(q.zero, q.sign);
+      for (var i = 0; i < 12; i++) o.push(q.pre[i]);
+      if (q.top) for (i = 0; i < 20; i++) o.push(q.top[i]);
+    }
+
     function walk(c, d, decoding) {
-      var g = c.raw(0, 2);
-      if (g !== 0) throw new Error('вектор: неизвестный формат ' + g);
+      var g = c.raw(d.fmt || 0, 2);
+      if (g > 1) throw new Error('вектор: неизвестный формат ' + g);
+      d.fmt = g;
       var gsh = c.raw(tz(d.grid >> 6), 2);
       d.grid = 64 << gsh;
       var gb = 6 + gsh;
@@ -1180,6 +1241,13 @@
       d.bg = cb === 0 ? 0 : c.raw(d.bg, cb);
       var more = new Bin(), kind = new Bin(), col = new Sym(cb), wid = new Sym(3);
       var nPoly = new Num(), nLines = new Num(), nPts = new Num(), start = new Num(), dx = new Num(), dy = new Num();
+      var cdx = [], cdy = [];
+      for (i = 0; i < 16; i++) { if (i < 4) cdx.push(new Num(true)); cdy.push(new Num(true)); }
+      if (g === 1) {
+        var order = [more, kind];
+        [nPoly, nLines, nPts, start].concat(cdx, cdy).forEach(function (q) { addNum(order, q); });
+        for (i = 0; i < order.length && i < PRIOR.length; i++) { order[i].c0 = 1 + PRIOR[i]; order[i].c1 = 17 - PRIOR[i]; }
+      }
       var px = 0, py = 0;
       for (var si = 0; ; si++) {
         var has = c.bit(more, decoding || si < d.shapes.length ? 1 : 0) === 1;
@@ -1202,10 +1270,17 @@
           if (decoding) pp = new Array(n * 2);
           var x = px + start.s(c, decoding ? 0 : pp[0] - px), y = py + start.s(c, decoding ? 0 : pp[1] - py);
           pp[0] = x; pp[1] = y; px = x; py = y;
+          var qx = 0, qy = 0, first = 1;
           for (i = 1; i < n; i++) {
             if (c.over()) throw new Error('вектор: поток кончился');
-            x += dx.s(c, decoding ? 0 : pp[2 * i] - pp[2 * i - 2]);
-            y += dy.s(c, decoding ? 0 : pp[2 * i + 1] - pp[2 * i - 1]);
+            if (g === 0) {
+              x += dx.s(c, decoding ? 0 : pp[2 * i] - pp[2 * i - 2]);
+              y += dy.s(c, decoding ? 0 : pp[2 * i + 1] - pp[2 * i - 1]);
+            } else {
+              var vx = cdx[first ? 3 : mag(qx)].s(c, decoding ? 0 : pp[2 * i] - pp[2 * i - 2]);
+              var vy = cdy[(first ? 3 : mag(qy)) * 4 + magA(vx)].s(c, decoding ? 0 : pp[2 * i + 1] - pp[2 * i - 1]);
+              x += vx; y += vy; qx = vx; qy = vy; first = 0;
+            }
             pp[2 * i] = x; pp[2 * i + 1] = y;
           }
           if (decoding) s.paths.push(pp);
@@ -1213,7 +1288,7 @@
         if (decoding) d.shapes.push(s);
       }
     }
-    function newDrawing() { return { grid: 256, w: 1, h: 1, smooth: false, palette: [0xFFFFFF], bg: 0, shapes: [] }; }
+    function newDrawing() { return { fmt: 0, grid: 256, w: 1, h: 1, smooth: false, palette: [0xFFFFFF], bg: 0, shapes: [] }; }
     function encode(e, d) { walk(new EncC(e), d, false); }
     function decode(dec) { var d = newDrawing(); walk(new DecC(dec), d, true); return d; }
     function stream(d) { var e = new Enc(); e.bits(TYPE_VECTOR, TYPE_BITS); encode(e, d); e.finish(); return e.out; }
@@ -1628,7 +1703,7 @@
 
   var ZX = {
     VERSION: VERSION, PAYLOAD_BITS: PAYLOAD_BITS, MAX_PARTS: MAX_PARTS, TYPE_BITS: TYPE_BITS,
-    TYPE_TEXT: TYPE_TEXT, TYPE_IMAGE: TYPE_IMAGE, TYPE_FORMULA: TYPE_FORMULA, TYPE_VOICE: TYPE_VOICE, TYPE_BEACON: TYPE_BEACON, TYPE_VECTOR: TYPE_VECTOR, Vector: V,
+    TYPE_TEXT: TYPE_TEXT, TYPE_IMAGE: TYPE_IMAGE, TYPE_FORMULA: TYPE_FORMULA, TYPE_VOICE: TYPE_VOICE, TYPE_BEACON: TYPE_BEACON, TYPE_VECTOR: TYPE_VECTOR, TYPE_SERVICE: TYPE_SERVICE, SVC_READ: SVC_READ, SVC_NACK: SVC_NACK, SVC_EN: SVC_EN, CAP_NEW: 1, CAP_SVC: 2, setCaps: setCaps, capsOf: capsOf, Vector: V,
     PLATFORM_ANDROID: PLATFORM_ANDROID, PLATFORM_IPHONE: PLATFORM_IPHONE, PLATFORM_WEB: PLATFORM_WEB, VOICE: VOICE,
     Codec: Codec, parseFrame: parseFrame, findFrames: findFrames, looksLikeFrame: looksLikeFrame, joinPayloads: joinPayloads, pack: pack,
     partsFor: partsFor, plainSmsCount: plainSmsCount, fitImage: fitImage, upscale: upscale, zxify: zxify, normalize: normalize, trimSilence: trimSilence

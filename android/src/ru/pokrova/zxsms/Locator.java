@@ -59,6 +59,19 @@ public final class Locator {
         return s;
     }
 
+    private static final String[] DIRS = {"СЕВЕР", "СЕВЕРО-ВОСТОК", "ВОСТОК", "ЮГО-ВОСТОК", "ЮГ", "ЮГО-ЗАПАД", "ЗАПАД", "СЕВЕРО-ЗАПАД"};
+
+    /** «2,4 км на северо-восток (азимут 47°)» — по расстоянию в метрах и начальному азимуту. */
+    public static String describe(float meters, float bearing, float myAccuracy) {
+        String d = meters < 1000 ? Math.round(meters) + " М" : String.format(Locale.US, "%.1f КМ", meters / 1000f).replace('.', ',');
+        float az = (bearing + 360f) % 360f;
+        String dir = DIRS[Math.round(az / 45f) % 8];
+        String s = "РАССТОЯНИЕ: " + d + "\nНАПРАВЛЕНИЕ: " + dir + "\nАЗИМУТ: " + Math.round(az) + "° (от севера по часовой)";
+        if (myAccuracy > 0) s += "\n\nМОЯ ТОЧНОСТЬ: ±" + Math.round(myAccuracy) + " М";
+        s += "\n\nПо прямой. Север найдёте по компасу телефона или по солнцу.";
+        return s;
+    }
+
     /** Открыть точку в картах: подойдут и офлайн-карты (OsmAnd, Organic Maps, 2ГИС, Яндекс с загруженным городом). */
     public static void openMap(Activity a, double lat, double lon) {
         String ll = String.format(Locale.US, "%.6f,%.6f", lat, lon);
