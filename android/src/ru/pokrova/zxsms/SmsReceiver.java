@@ -172,9 +172,9 @@ public class SmsReceiver extends BroadcastReceiver {
                     db.ensureChat(k, from, ct.text);
                     note = "Визитка: " + ct.text;
                     break;
-                case ZxCodec.TYPE_SERVICE: // текст английским словарём
+                case ZxCodec.TYPE_SERVICE: // текст английским словарём или русским со словарём слов
                     text = ct.text;
-                    data = "en";
+                    data = ct.svc == ZxCodec.SVC_DICT ? "dict" : "en";
                     plain = ZxCodec.plainSmsCount(text);
                     note = text;
                     break;

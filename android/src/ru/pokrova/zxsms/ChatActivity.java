@@ -68,6 +68,8 @@ public class ChatActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     /** Собеседник с ZX-SMS 3.8+ (обновляется в refresh): читает новые форматы / отвечает на служебные. */
     private boolean peerNew, peerSvc;
+    private int peerCaps;
+    private static boolean dictWarm;
     /** «Прочитано» уходит пачкой: через 15 с после последнего входящего (одна SMS вместо нескольких). */
     private final Runnable readAck = this::sendReadAck;
     private static final long READ_DELAY_MS = 15_000;
@@ -287,6 +289,12 @@ public class ChatActivity extends Activity {
         int caps = db.caps(k);
         peerNew = (caps & ZxCodec.CAP_NEW) != 0;
         peerSvc = (caps & ZxCodec.CAP_SVC) != 0;
+        peerCaps = caps;
+        if ((caps & ZxCodec.CAP_DICT) != 0 && !dictWarm) { // словарь и модель — заранее, чтобы набор не подтормаживал
+            dictWarm = true;
+            final Context app = getApplicationContext();
+            new Thread(() -> Zx.codec(app).dictBitLength("привет")).start();
+        }
         msgs.clear();
         msgs.addAll(db.msgs(k));
         adapter.notifyDataSetChanged();
@@ -377,17 +385,10 @@ public class ChatActivity extends Activity {
             return;
         }
         int bits;
-        boolean en = false;
+        int[] kind = new int[1];
         try {
-            ZxCodec cd = Zx.codec(this);
-            bits = cd.bitLength(t);
-            if (peerNew && cd.hasEnglish() && t.length() >= 8) { // латиница — английским словарём, если короче
-                int eb = cd.englishBitLength(t);
-                if (eb < bits) {
-                    bits = eb;
-                    en = true;
-                }
-            }
+            // лучший способ для этого собеседника: обычный, со словарём слов (3.10+) или английский (3.8+)
+            bits = Zx.codec(this).bestBitLength(t, peerCaps, kind);
         } catch (Exception e) {
             stats.setText("ОШИБКА КОДЕКА");
             return;
@@ -406,7 +407,7 @@ public class ChatActivity extends Activity {
         }
         stats.setText((tooLong ? "СЛИШКОМ ДЛИННО! МАКС " + ZxCodec.MAX_PARTS + " SMS" : "ZX: " + parts + " SMS")
                 + "  │  ОБЫЧНАЯ: " + plain + " SMS\n"
-                + t.length() + " СИМВ • " + bits + " БИТ • " + (en ? "АНГЛ. СЛОВАРЬ • " : "") + "ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА " + fill + "%");
+                + t.length() + " СИМВ • " + bits + " БИТ • " + (kind[0] == 2 ? "АНГЛ. СЛОВАРЬ • " : kind[0] == 1 ? "СЛОВАРЬ • " : "") + "ПОСЛЕДНЯЯ SMS ЗАПОЛНЕНА НА " + fill + "%");
         stats.setTextColor(tooLong ? Zx.B_RED : (parts < plain ? Zx.B_GREEN : Zx.B_YELLOW));
         sendBtn.setEnabled(!tooLong);
     }
@@ -463,15 +464,41 @@ public class ChatActivity extends Activity {
             return;
         }
         boolean sosHere = SosService.activeFor(this, k);
-        String[] items = {"КООРДИНАТЫ В СООБЩЕНИЕ",
-                sosHere ? "ОСТАНОВИТЬ SOS-МАЯК" : "SOS-МАЯК: КООРДИНАТЫ ПО РАСПИСАНИЮ"};
-        new ZxDialog(this).setTitle("ГДЕ Я").setItems(items, (d, w) -> {
+        final Db.Msg peerGeo = lastPeerGeo();
+        java.util.List<String> items = new java.util.ArrayList<>();
+        items.add("КООРДИНАТЫ В СООБЩЕНИЕ");
+        items.add(sosHere ? "ОСТАНОВИТЬ SOS-МАЯК" : "SOS-МАЯК: КООРДИНАТЫ ПО РАСПИСАНИЮ");
+        if (peerGeo != null) items.add("КОМПАС К ТОЧКЕ " + chat.title().toUpperCase(Locale.ROOT) + " (" + Zx.time(peerGeo.ts) + ")");
+        new ZxDialog(this).setTitle("ГДЕ Я").setItems(items.toArray(new String[0]), (d, w) -> {
             if (w == 0) whereInsert();
+            else if (w == 2) compassTo(peerGeo);
             else if (sosHere) {
                 SosService.stop(this);
                 showReport("0 OK — SOS-МАЯК ОСТАНОВЛЕН");
             } else sosDialog();
         }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    /** Последнее сообщение собеседника с координатами («Я здесь: …», «SOS! …») или null. */
+    private Db.Msg lastPeerGeo() {
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            Db.Msg m = msgs.get(i);
+            if (!m.out && (m.kind == Db.KIND_TEXT || m.kind == Db.KIND_SMS) && Locator.find(m.text) != null) return m;
+        }
+        return null;
+    }
+
+    /** 3D-компас к точке из сообщения. */
+    private void compassTo(Db.Msg m) {
+        double[] g = m == null ? null : Locator.find(m.text);
+        if (g == null) return;
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+            return;
+        }
+        boolean sos = m.text.trim().toUpperCase(Locale.ROOT).startsWith("SOS");
+        String who = m.out ? "МОЯ ТОЧКА" : chat.title().toUpperCase(Locale.ROOT);
+        CompassActivity.open(this, g[0], g[1], (sos ? "SOS • " : "") + who + " • " + Zx.time(m.ts));
     }
 
     private void sosDialog() {
@@ -490,22 +517,6 @@ public class ChatActivity extends Activity {
                         })
                         .setNegativeButton("ОТМЕНА", null).show())
                 .setNegativeButton("ОТМЕНА", null).show();
-    }
-
-    /** Расстояние и направление от меня до точки из сообщения (по GPS, без интернета). */
-    private void distanceTo(double lat, double lon) {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
-            return;
-        }
-        Locator.get(this, l -> {
-            float[] r = new float[2];
-            android.location.Location.distanceBetween(l.getLatitude(), l.getLongitude(), lat, lon, r);
-            new ZxDialog(this).setTitle("ДО ТОЧКИ")
-                    .setMessage(Locator.describe(r[0], r[1], l.hasAccuracy() ? l.getAccuracy() : -1))
-                    .setPositiveButton("НА КАРТЕ", (d, w) -> Locator.openMap(this, lat, lon))
-                    .setNegativeButton("OK", null).show();
-        });
     }
 
     private void whereInsert() {
@@ -912,7 +923,7 @@ public class ChatActivity extends Activity {
         final double[] geo = m.kind == Db.KIND_TEXT || m.kind == Db.KIND_SMS ? Locator.find(m.text) : null;
         if (geo != null) {
             items.add("ОТКРЫТЬ НА КАРТЕ");
-            items.add("СКОЛЬКО ДО НЕЁ И КУДА");
+            items.add("КОМПАС: СКОЛЬКО ДО НЕЁ И КУДА");
         }
         if (m.out && m.err != null) items.add("ПОДРОБНЕЕ ОБ ОШИБКЕ");
         items.add("УДАЛИТЬ");
@@ -924,8 +935,8 @@ public class ChatActivity extends Activity {
                 Toast.makeText(this, "Скопировано", Toast.LENGTH_SHORT).show();
             } else if (it.startsWith("ОТКРЫТЬ НА")) {
                 Locator.openMap(this, geo[0], geo[1]);
-            } else if (it.startsWith("СКОЛЬКО")) {
-                distanceTo(geo[0], geo[1]);
+            } else if (it.startsWith("КОМПАС")) {
+                compassTo(m);
             } else if (it.equals("ОТПРАВИТЬ СЕЙЧАС")) {
                 Db.get(this).schedule(m.id, 0);
                 Db.get(this).setStatus(m.id, Db.ST_SENDING, null);

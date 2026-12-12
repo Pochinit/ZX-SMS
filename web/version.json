@@ -1,10 +1,10 @@
 {
-  "versionCode": 15,
-  "versionName": "3.9",
-  "webVersion": "3.8",
+  "versionCode": 16,
+  "versionName": "3.10",
+  "webVersion": "3.10",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "6a5bd20f551ab97eb9054a73e37747c998fc637338468b1609c7720e1cd6a750",
+  "sha256": "8133c1d24838d4efac556ba6b95906b43327abcffb9ab31d231de810e1e14499",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Пауза между SMS пачки (АВТО: картинки на 10–16 SMS больше не режутся), смайлики прямо при наборе, подсказка для Xiaomi/OPPO/vivo, которые спрашивают про каждую SMS"
+  "notes": "Словарь слов: русский текст ещё на ~12% короче; 3D-компас к точке из «Я здесь» и SOS; версия для Symbian и кнопочных Java-телефонов"
 }

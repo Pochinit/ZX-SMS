@@ -14,10 +14,10 @@
   var V2_HDR = 23, V2_PAYLOAD = FRAME_BITS - V2_HDR - CRC_BITS; // 959
   var MAX_PARTS = 32, TYPE_BITS = 3;
   var TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5, TYPE_SERVICE = 6;
-  var SVC_READ = 0, SVC_NACK = 1, SVC_EN = 2;
+  var SVC_READ = 0, SVC_NACK = 1, SVC_EN = 2, SVC_DICT = 3, DICT_ORDER = 4;
   // метка возможностей (3.8+): последние 16 бит последнего кадра = 0xC5A и уровень, если поток туда не дошёл
   // маска: 1 — читает рисунки fmt 1 и английский словарь, 2 — отвечает на служебные (Android). iPhone ставит 1 (setCaps).
-  var CAPS = 3, CAPS_MAGIC = 0xC5A, CAPS_BITS = 16;
+  var CAPS = 7, CAPS_MAGIC = 0xC5A, CAPS_BITS = 16;
   function setCaps(v) { CAPS = v; }
   var PLATFORM_ANDROID = 0, PLATFORM_IPHONE = 1, PLATFORM_WEB = 2;
 
@@ -212,6 +212,137 @@
     } finally { this.revert(undo); }
     throw new Error('нет конца сообщения');
   };
+  // ---------------- словарь слов (с 3.10): как ZxModel.Dict и compress/decompress со словарём в Java ----------------
+  function Dict(list) {
+    var lines = list.split('\r').join('').split('\n'), words = [], fq = [], rank = new Map();
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t || t.charAt(0) === '#') continue;
+      var tab = t.indexOf('\t'), f = 0;
+      if (tab > 0) { f = parseInt(t.substring(tab + 1), 10); t = t.substring(0, tab); }
+      if (!rank.has(t)) { rank.set(t, words.length); words.push(t); fq.push(f); }
+    }
+    var n = words.length, cum = new Int32Array(n + 1), r;
+    if (n > 0 && fq[0] > 0) { for (r = 0; r < n; r++) cum[r + 1] = cum[r] + fq[r]; }
+    else {
+      var R0 = 4, lo = 1, hi = 1 << 22;
+      while (lo < hi) {
+        var mid = Math.floor((lo + hi + 1) / 2), sum = 0;
+        for (r = 0; r < n; r++) sum += Math.floor(mid / (r + R0)) + 1;
+        if (sum <= (1 << 20)) lo = mid; else hi = mid - 1;
+      }
+      for (r = 0; r < n; r++) cum[r + 1] = cum[r] + Math.floor(lo / (r + R0)) + 1;
+    }
+    this.words = words; this.rank = rank; this.cum = cum; this.total = cum[n];
+  }
+  Dict.prototype.size = function () { return this.words.length; };
+  Dict.prototype.cost = function (r) { return Math.log(this.total / (this.cum[r + 1] - this.cum[r])) / Math.log(2); };
+  function cyr(c) { return (c >= 0x430 && c <= 0x44F) || (c >= 0x410 && c <= 0x42F) || c === 0x451 || c === 0x401; }
+  function isUp(ch) { return ch !== ch.toLowerCase(); }
+  function caseOf(w) {
+    var firstUp = isUp(w.charAt(0)), restUp = true, restLow = true;
+    for (var i = 1; i < w.length; i++) { if (isUp(w.charAt(i))) restLow = false; else restUp = false; }
+    if (!firstUp) return restLow ? 0 : -1;
+    if (restLow) return 1;
+    return restUp ? 2 : -1;
+  }
+  function applyCase(w, c) { return c === 0 ? w : c === 2 ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.substring(1); }
+  function bitsOf(f, tot) { return Math.log(tot / f) / Math.log(2); }
+  function flagCtx(prev) { return prev === 2 || prev === 3 ? 0 : 1; }
+  TextModel.prototype.spellCost = function (h, text, i, j) {
+    var hh = h.slice(), undo = [], c = 0;
+    try {
+      for (var k = i; k < j; k++) {
+        var s = this.symOf(text.charCodeAt(k)), q = this.freqs(hh);
+        c += bitsOf(q[s + 1] - q[s], q[this.A]);
+        this.adapt(hh, s, undo); this.push(hh, s);
+      }
+    } finally { this.revert(undo); }
+    return c;
+  };
+  TextModel.prototype.compressDict = function (e, text, dict) {
+    var h = [], undo = [], i, k;
+    for (i = 0; i < this.maxOrder; i++) h.push(this.NL);
+    var flag = [[2, 3], [12, 1]], cs = [8, 3, 1];
+    try {
+      i = 0;
+      while (i <= text.length) {
+        if (i === 0 || !cyr(text.charCodeAt(i - 1))) {
+          var j = i;
+          while (j < text.length && cyr(text.charCodeAt(j))) j++;
+          var fl = flag[flagCtx(h[0])], use = false, r = -1, cc = -1;
+          if (j > i) {
+            var w = text.substring(i, j);
+            cc = caseOf(w);
+            var rr = cc < 0 ? undefined : dict.rank.get(w.toLowerCase());
+            if (rr !== undefined) {
+              r = rr;
+              var cd = bitsOf(fl[1], fl[0] + fl[1]) + dict.cost(r) + bitsOf(cs[cc], cs[0] + cs[1] + cs[2]);
+              var cp = bitsOf(fl[0], fl[0] + fl[1]) + this.spellCost(h, text, i, j);
+              use = cd < cp;
+            }
+          }
+          if (use) {
+            e.encode(fl[0], fl[0] + fl[1], fl[0] + fl[1]); fl[1] += 2;
+            e.encode(dict.cum[r], dict.cum[r + 1], dict.total);
+            var t3 = cs[0] + cs[1] + cs[2], lo3 = cc === 0 ? 0 : cc === 1 ? cs[0] : cs[0] + cs[1];
+            e.encode(lo3, lo3 + cs[cc], t3); cs[cc] += 2;
+            for (k = i; k < j; k++) { var s1 = this.symOf(text.charCodeAt(k)); this.adapt(h, s1, undo); this.push(h, s1); }
+            i = j;
+            continue;
+          }
+          e.encode(0, fl[0], fl[0] + fl[1]); fl[0] += 2;
+        }
+        var code = i === text.length ? 0 : text.charCodeAt(i);
+        var s = i === text.length ? EOF : this.symOf(code);
+        var q = this.freqs(h);
+        e.encode(q[s], q[s + 1], q[this.A]);
+        if (s === ESC) e.bits(code, 16);
+        this.adapt(h, s, undo); this.push(h, s);
+        i++;
+      }
+    } finally { this.revert(undo); }
+  };
+  TextModel.prototype.decompressDict = function (d, dict) {
+    var out = '', h = [], undo = [], i;
+    for (i = 0; i < this.maxOrder; i++) h.push(this.NL);
+    var flag = [[2, 3], [12, 1]], cs = [8, 3, 1];
+    try {
+      for (var guard = 0; guard < 20000; guard++) {
+        if (out.length === 0 || !cyr(out.charCodeAt(out.length - 1))) {
+          var fl = flag[flagCtx(h[0])];
+          if (d.target(fl[0] + fl[1]) >= fl[0]) {
+            d.consume(fl[0], fl[0] + fl[1], fl[0] + fl[1]); fl[1] += 2;
+            var t = d.target(dict.total), lo = 0, hi = dict.size() - 1;
+            while (lo < hi) { var mid = (lo + hi + 1) >>> 1; if (dict.cum[mid] <= t) lo = mid; else hi = mid - 1; }
+            d.consume(dict.cum[lo], dict.cum[lo + 1], dict.total);
+            var t3 = cs[0] + cs[1] + cs[2], ct = d.target(t3);
+            var cc = ct < cs[0] ? 0 : ct < cs[0] + cs[1] ? 1 : 2;
+            var lo3 = cc === 0 ? 0 : cc === 1 ? cs[0] : cs[0] + cs[1];
+            d.consume(lo3, lo3 + cs[cc], t3); cs[cc] += 2;
+            var w = applyCase(dict.words[lo], cc);
+            for (var k = 0; k < w.length; k++) { var s1 = this.symOf(w.charCodeAt(k)); this.adapt(h, s1, undo); this.push(h, s1); }
+            out += w;
+            if (d.overrun()) break;
+            continue;
+          }
+          d.consume(0, fl[0], fl[0] + fl[1]); fl[0] += 2;
+        }
+        var q = this.freqs(h), tt = d.target(q[this.A]);
+        var a = 0, b = this.A - 1;
+        while (a < b) { var m = (a + b + 1) >>> 1; if (q[m] <= tt) a = m; else b = m - 1; }
+        var s = a;
+        d.consume(q[s], q[s + 1], q[this.A]);
+        if (s === EOF) return out;
+        if (s === ESC) out += String.fromCharCode(d.bits(16));
+        else out += this.chr[s];
+        this.adapt(h, s, undo); this.push(h, s);
+        if (d.overrun()) break;
+      }
+    } finally { this.revert(undo); }
+    throw new Error('нет конца сообщения');
+  };
+
   TextModel.prototype.adapt = function (h, s, undo) {
     if (this.adaptWeight <= 0) return;
     this.count(h, s, this.adaptWeight);
@@ -1075,12 +1206,27 @@
   }
 
   // ---------------- общий API ----------------
-  function Codec(corpus, formulaCorpus, englishCorpus) {
+  function Codec(corpus, formulaCorpus, englishCorpus, dictWords) {
     this.model = new TextModel(corpus, 3, 2);
     this.formula = new TextModel(formulaCorpus || '', 3, 2);
     this.enCorpus = englishCorpus || null;
     this.en = null;
+    this.corpus = corpus;
+    this.dictWords = dictWords || null;
+    this.m4 = null; this.dict = null;
   }
+  Codec.prototype.hasDict = function () { return !!this.dictWords; };
+  Codec.prototype.text4 = function () {
+    if (!this.m4) {
+      if (!this.dictWords) throw new Error('нет словаря');
+      this.dict = new Dict(this.dictWords);
+      this.m4 = new TextModel(this.corpus, DICT_ORDER, 2);
+    }
+    return this.m4;
+  };
+  Codec.prototype.dictStream = function (text) { var m = this.text4(), e = start(TYPE_SERVICE); e.bits(SVC_DICT, 3); m.compressDict(e, normalize(text), this.dict); e.finish(); return e; };
+  Codec.prototype.dictBitLength = function (text) { return this.dictStream(text).out.n; };
+  Codec.prototype.encodeDict = function (text) { var e = this.dictStream(text); return pack(e.out.bits(), e.out.n); };
   function start(type) { var e = new Enc(); e.bits(type, TYPE_BITS); return e; }
   Codec.prototype.encodeText = function (text) { var e = start(TYPE_TEXT); this.model.compress(e, normalize(text)); e.finish(); return pack(e.out.bits(), e.out.n); };
   Codec.prototype.bitLength = function (text) { var e = start(TYPE_TEXT); this.model.compress(e, normalize(text)); e.finish(); return e.out.n; };
@@ -1125,6 +1271,7 @@
       if (r.svc === SVC_READ) { r.mids = []; for (var c = d.bits(4) + 1; c > 0; c--) r.mids.push(d.bits(12)); }
       else if (r.svc === SVC_NACK) { r.mid = d.bits(12); r.total = d.bits(5) + 1; r.missing = []; for (var j = 0; j < r.total; j++) r.missing.push(d.bits(1) === 1); }
       else if (r.svc === SVC_EN) r.text = this.english().decompress(d);
+      else if (r.svc === SVC_DICT) { var m4 = this.text4(); r.text = m4.decompressDict(d, this.dict); }
       else throw new Error('неизвестный тип 6.' + r.svc);
     }
     else throw new Error('неизвестный тип ' + r.type);
@@ -1703,7 +1850,7 @@
 
   var ZX = {
     VERSION: VERSION, PAYLOAD_BITS: PAYLOAD_BITS, MAX_PARTS: MAX_PARTS, TYPE_BITS: TYPE_BITS,
-    TYPE_TEXT: TYPE_TEXT, TYPE_IMAGE: TYPE_IMAGE, TYPE_FORMULA: TYPE_FORMULA, TYPE_VOICE: TYPE_VOICE, TYPE_BEACON: TYPE_BEACON, TYPE_VECTOR: TYPE_VECTOR, TYPE_SERVICE: TYPE_SERVICE, SVC_READ: SVC_READ, SVC_NACK: SVC_NACK, SVC_EN: SVC_EN, CAP_NEW: 1, CAP_SVC: 2, setCaps: setCaps, capsOf: capsOf, Vector: V,
+    TYPE_TEXT: TYPE_TEXT, TYPE_IMAGE: TYPE_IMAGE, TYPE_FORMULA: TYPE_FORMULA, TYPE_VOICE: TYPE_VOICE, TYPE_BEACON: TYPE_BEACON, TYPE_VECTOR: TYPE_VECTOR, TYPE_SERVICE: TYPE_SERVICE, SVC_READ: SVC_READ, SVC_NACK: SVC_NACK, SVC_EN: SVC_EN, SVC_DICT: SVC_DICT, Dict: Dict, CAP_NEW: 1, CAP_SVC: 2, CAP_DICT: 4, setCaps: setCaps, capsOf: capsOf, Vector: V,
     PLATFORM_ANDROID: PLATFORM_ANDROID, PLATFORM_IPHONE: PLATFORM_IPHONE, PLATFORM_WEB: PLATFORM_WEB, VOICE: VOICE,
     Codec: Codec, parseFrame: parseFrame, findFrames: findFrames, looksLikeFrame: looksLikeFrame, joinPayloads: joinPayloads, pack: pack,
     partsFor: partsFor, plainSmsCount: plainSmsCount, fitImage: fitImage, upscale: upscale, zxify: zxify, normalize: normalize, trimSilence: trimSilence

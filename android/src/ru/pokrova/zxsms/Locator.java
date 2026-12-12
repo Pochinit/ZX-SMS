@@ -61,6 +61,12 @@ public final class Locator {
 
     private static final String[] DIRS = {"СЕВЕР", "СЕВЕРО-ВОСТОК", "ВОСТОК", "ЮГО-ВОСТОК", "ЮГ", "ЮГО-ЗАПАД", "ЗАПАД", "СЕВЕРО-ЗАПАД"};
 
+    /** Сторона света по азимуту: «СЕВЕРО-ВОСТОК». */
+    public static String direction(float bearing) {
+        float az = (bearing + 360f) % 360f;
+        return DIRS[Math.round(az / 45f) % 8];
+    }
+
     /** «2,4 км на северо-восток (азимут 47°)» — по расстоянию в метрах и начальному азимуту. */
     public static String describe(float meters, float bearing, float myAccuracy) {
         String d = meters < 1000 ? Math.round(meters) + " М" : String.format(Locale.US, "%.1f КМ", meters / 1000f).replace('.', ',');

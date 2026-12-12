@@ -177,7 +177,7 @@ public final class Zx {
     }
 
     public static synchronized ZxCodec codec(Context c) {
-        if (codec == null) codec = new ZxCodec(asset(c, "corpus.txt"), asset(c, "formulas.txt"), asset(c, "corpus_en.txt"));
+        if (codec == null) codec = new ZxCodec(asset(c, "corpus.txt"), asset(c, "formulas.txt"), asset(c, "corpus_en.txt"), asset(c, "dict_ru.txt"));
         return codec;
     }
 
@@ -577,7 +577,9 @@ public final class Zx {
         ZxCodec cd = codec(c);
         switch (m.kind) {
             case Db.KIND_TEXT:
-                return "en".equals(m.data) ? cd.encodeEnglish(m.text).frames : cd.encode(m.text).frames;
+                if ("en".equals(m.data)) return cd.encodeEnglish(m.text).frames;
+                if ("dict".equals(m.data)) return cd.encodeDict(m.text).frames;
+                return cd.encode(m.text).frames;
             case Db.KIND_FORMULA:
                 return cd.encodeFormula(m.text).frames;
             case Db.KIND_BEACON:

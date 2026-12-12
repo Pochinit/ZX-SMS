@@ -25,7 +25,7 @@ if (!inFile || !outFile) {
   process.exit(2);
 }
 
-const codec = new ZX.Codec(asset('corpus.txt'), asset('formulas.txt'), asset('corpus_en.txt'));
+const codec = new ZX.Codec(asset('corpus.txt'), asset('formulas.txt'), asset('corpus_en.txt'), asset('dict_ru.txt'));
 const unb64 = (s) => Buffer.from(s, 'base64').toString('utf8');
 let passed = 0;
 let failed = 0;
@@ -88,6 +88,7 @@ function encodeSame(type, expected, ct) {
     case 'image': return codec.encodePicture(ZX.fitImage(testImage(), 160, 120, 2, true));
     case 'voice': return codec.encodeVoice(ct.voice);
     case 'english': return codec.encodeEnglish(expected);
+    case 'dict': return codec.encodeDict(expected);
     case 'read': return codec.encodeRead(expected.split(',').map(Number));
     case 'nack': { const [m, t, mask] = expected.split(':'); return codec.encodeNack(+m, +t, [...mask].map((ch) => ch === '1')); }
     case 'vector': { // тот же рисунок, закодированный в JS (растеризатор и кодер фигур — бит в бит)

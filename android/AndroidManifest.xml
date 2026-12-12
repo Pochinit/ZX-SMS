@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="ru.pokrova.zxsms"
-    android:versionCode="15"
-    android:versionName="3.9">
+    android:versionCode="16"
+    android:versionName="3.10">
 
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34" />
 
@@ -64,6 +64,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- 3D-компас к точке из сообщения: только портрет, иначе оси датчика поворачиваются -->
+        <activity android:name=".CompassActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <activity android:name=".ContactsActivity"
             android:exported="false"

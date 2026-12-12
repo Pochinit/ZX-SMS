@@ -135,11 +135,16 @@ public final class Sender {
 
     /** Текст для этого собеседника: русским словарём или (если он умеет и так короче) английским. */
     public static ZxCodec.Encoded encodeFor(Context c, String k, String text) {
-        return Zx.codec(c).encodeBest(text, peerNew(c, k));
+        return Zx.codec(c).encodeBest(text, Db.get(c).caps(k));
     }
 
-    static boolean isEnglish(ZxCodec.Encoded e) {
-        return e.stream.length >= 3 && e.stream[0] && e.stream[1] && !e.stream[2]; // тип 6 = 110
+    /** Каким словарём закодирован текст: "en", "dict" или null (обычный). Тип 6 = 110, вид 010 / 011. */
+    static String textKind(ZxCodec.Encoded e) {
+        boolean[] s = e.stream;
+        if (s.length < 6 || !(s[0] && s[1] && !s[2])) return null;
+        if (!s[3] && s[4] && !s[5]) return "en";
+        if (!s[3] && s[4] && s[5]) return "dict";
+        return null;
     }
 
     /** Текст из поля ввода: ZX или обычной SMS — что дешевле. Возвращает id сообщения; plain[0] — ушло обычной. */
@@ -162,7 +167,7 @@ public final class Sender {
 
     private static long sendZx(Context c, String k, String phone, String text, ZxCodec.Encoded e, long at) {
         long id = Db.get(c).insertMsg(k, true, ZxCodec.normalize(text), System.currentTimeMillis(), Db.ST_SENDING,
-                e.frames.size(), ZxCodec.plainSmsCount(text), Db.KIND_TEXT, isEnglish(e) ? "en" : null);
+                e.frames.size(), ZxCodec.plainSmsCount(text), Db.KIND_TEXT, textKind(e));
         return queue(c, id, phone, e, at);
     }
 

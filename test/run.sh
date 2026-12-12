@@ -28,4 +28,9 @@ echo "### 3/3  Java ← JavaScript"
 "${JAVA[@]}" --verify "$OUT/js-frames.tsv"
 
 echo
+echo "### 4/4  Symbian (Java ME) ↔ Android"
+javac -encoding UTF-8 -nowarn -cp "$OUT/classes" -d "$OUT/classes" symbian/src/zx/ZxCore.java test/java/J2meTest.java
+java -Dstdout.encoding=UTF-8 -Dzx.assets=android/assets -cp "$OUT/classes" J2meTest
+
+echo
 echo "Все тесты прошли."

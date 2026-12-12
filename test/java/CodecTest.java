@@ -46,7 +46,7 @@ public final class CodecTest {
     }
 
     public static void main(String[] args) throws Exception {
-        ZxCodec c = new ZxCodec(read("corpus.txt"), read("formulas.txt"), read("corpus_en.txt"));
+        ZxCodec c = new ZxCodec(read("corpus.txt"), read("formulas.txt"), read("corpus_en.txt"), read("dict_ru.txt"));
         if (args.length == 2 && args[0].equals("--verify")) {
             verify(c, Paths.get(args[1]));
         } else {
@@ -182,6 +182,20 @@ public final class CodecTest {
         check(hv.drawing.fmt == 1 && hv.drawing.shapes.size() == h1.shapes.size(), "рисунок fmt 1 туда-обратно");
         check(ZxVector.stream(h1).n <= ZxVector.stream(handDrawing()).n + 8, "fmt 1 не длиннее fmt 0 на ручном рисунке");
 
+        section("3.10: словарь слов");
+        long b0 = 0, b1 = 0;
+        for (String s : DICT) {
+            ZxCodec.Content dc = c.decodeFrames(c.encodeDict(s).frames);
+            check(dc.svc == ZxCodec.SVC_DICT && ZxCodec.normalize(s).equals(dc.text), "словарь «" + preview(s) + "»");
+            b0 += c.bitLength(s);
+            b1 += c.dictBitLength(s);
+        }
+        check(b1 * 100 < b0 * 95, "со словарём короче хотя бы на 5 % (" + b0 + " → " + b1 + " бит)");
+        check(c.decodeFrames(c.encodeBest(DICT[2], ZxCodec.CAPS).frames).svc == ZxCodec.SVC_DICT,
+                "собеседнику 3.10 русский текст уходит со словарём");
+        check(c.decodeFrames(c.encodeBest(DICT[2], ZxCodec.CAP_NEW | ZxCodec.CAP_SVC).frames).svc == -1,
+                "собеседнику 3.8 — без словаря");
+
         section("Голос (контейнер Codec2, без самого кодека)");
         for (int mode = 0; mode <= 1; mode++) {
             ZxVoice.Voice v = testVoice(mode, 60);
@@ -213,6 +227,7 @@ public final class CodecTest {
         ZxCodec.Encoded vh1 = c.pack(ZxVector.stream(hd1));
         lines.add(row("vector", fingerprint(c.decodeFrames(vh1.frames)), vh1.frames));
         for (String s : EN) lines.add(row("english", ZxCodec.normalize(s), c.encodeEnglish(s).frames));
+        for (String s : DICT) lines.add(row("dict", ZxCodec.normalize(s), c.encodeDict(s).frames));
         lines.add(row("read", "1,4095,77", c.encodeRead(new int[]{1, 4095, 77}).frames));
         lines.add(row("nack", "123:5:01001", c.encodeNack(123, 5, new boolean[]{false, true, false, false, true}).frames));
         ZxCodec.Encoded ve = c.pack(c.voiceStream(testVoice(1, 40)));
@@ -251,6 +266,13 @@ public final class CodecTest {
             check(expected.equals(got), p[0] + " «" + preview(expected) + "»");
         }
     }
+
+    static final String[] DICT = {
+            "Привет! Как ты? Я сегодня задержусь на работе, ужин в холодильнике.",
+            "Купи, пожалуйста, хлеба, молока и десяток яиц. ЕЩЁ стиральный порошок закончился!",
+            "Света нет уже третий час, связь пропадает. Если не отвечаю — значит, телефон сел. СРОЧНО позвони Андрею.",
+            "Мама: «Приезжайте в субботу». 12:30, ул. Ленина 5, кв 42 :) <3",
+            "ok"};
 
     static final String[] EN = {
             "Hey John, I'm stuck at the station, the train is cancelled. Could you pick me up around 7 pm?",

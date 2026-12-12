@@ -18,7 +18,8 @@ import java.util.List;
  * Кадр v3 (990 бит): [версия 3][id 12][часть 5][всего-1 5][данные 957][CRC-8 8]   — до 32 SMS
  * Кадр v2 (990 бит): [версия 3][id 12][часть 4][всего-1 4][данные 959][CRC-8 8]   — до 16 SMS
  * Поток v3: [тип 3 бита: 0 текст, 1 картинка, 2 формула, 3 голос, 4 маяк, 5 рисунок, 6 служебное][...]
- * Служебное (6): [вид 3 бита: 0 «прочитано», 1 «дошли не все части», 2 текст по-английски][...]
+ * Служебное (6): [вид 3 бита: 0 «прочитано», 1 «дошли не все части», 2 текст по-английски,
+ *                3 текст по-русски со словарём слов][...]
  * Метка возможностей (3.8+): последние 16 бит последнего кадра = 0xC5A и маска 4 бита, если поток
  * туда не дошёл. Старые версии её не видят (арифметический декодер не читает хвост после конца потока).
  * Поток v2: [тип 1 бит: 0 текст, 1 картинка DCT][...]
@@ -44,9 +45,11 @@ public final class ZxCodec {
 
     public static final int TYPE_BITS = 3;
     public static final int TYPE_TEXT = 0, TYPE_IMAGE = 1, TYPE_FORMULA = 2, TYPE_VOICE = 3, TYPE_BEACON = 4, TYPE_VECTOR = 5, TYPE_SERVICE = 6;
-    public static final int SVC_READ = 0, SVC_NACK = 1, SVC_EN = 2;
+    public static final int SVC_READ = 0, SVC_NACK = 1, SVC_EN = 2, SVC_DICT = 3;
     /** Возможности (битовая маска): 1 — читает рисунки fmt 1 и английский словарь, 2 — отвечает на «прочитано» и дозапрос. */
-    public static final int CAP_NEW = 1, CAP_SVC = 2, CAPS = CAP_NEW | CAP_SVC;
+    public static final int CAP_NEW = 1, CAP_SVC = 2, CAP_DICT = 4, CAPS = CAP_NEW | CAP_SVC | CAP_DICT;
+    /** Модель для текста со словарём: та же, что у обычного текста, но порядок 4 (с 3.10). */
+    static final int DICT_ORDER = 4;
     private static final int CAPS_MAGIC = 0xC5A, CAPS_BITS = 16;
     public static final int PLATFORM_ANDROID = 0, PLATFORM_IPHONE = 1, PLATFORM_WEB = 2;
 
@@ -59,6 +62,9 @@ public final class ZxCodec {
     private final ZxModel formula;
     private final String enCorpus;
     private ZxModel english;
+    private final String corpusText, dictText;
+    private ZxModel text4;
+    private ZxModel.Dict dict;
     private final SecureRandom rnd = new SecureRandom();
 
     public ZxCodec(String corpus, String formulaCorpus) {
@@ -66,9 +72,46 @@ public final class ZxCodec {
     }
 
     public ZxCodec(String corpus, String formulaCorpus, String englishCorpus) {
+        this(corpus, formulaCorpus, englishCorpus, null);
+    }
+
+    public ZxCodec(String corpus, String formulaCorpus, String englishCorpus, String dictWords) {
         text = new ZxModel(corpus);
         formula = new ZxModel(formulaCorpus);
         enCorpus = englishCorpus;
+        corpusText = corpus;
+        dictText = dictWords;
+    }
+
+    public boolean hasDict() {
+        return dictText != null;
+    }
+
+    /** Модель порядка 4 и словарь строятся при первой надобности. */
+    private synchronized ZxModel text4() {
+        if (text4 == null) {
+            if (dictText == null) throw new IllegalStateException("нет словаря");
+            dict = new ZxModel.Dict(dictText);
+            text4 = new ZxModel(corpusText, DICT_ORDER, 2);
+        }
+        return text4;
+    }
+
+    public int dictBitLength(String t) {
+        Enc e = start(TYPE_SERVICE);
+        e.bits(SVC_DICT, 3);
+        text4().compress(e, normalize(t), dict);
+        e.finish();
+        return e.out.n;
+    }
+
+    /** Текст по-русски со словарём слов: обычно на 10–13 % короче (только собеседнику 3.10+). */
+    public Encoded encodeDict(String t) {
+        Enc e = start(TYPE_SERVICE);
+        e.bits(SVC_DICT, 3);
+        text4().compress(e, normalize(t), dict);
+        e.finish();
+        return pack(e.out);
     }
 
     /** Английская модель строится при первой надобности (экономим время запуска). */
@@ -333,11 +376,42 @@ public final class ZxCodec {
 
     /** Текст тем словарём, что короче: русским или (если собеседник умеет) английским. */
     public Encoded encodeBest(String t, boolean peerEnglish) {
-        Encoded ru = encode(t);
-        if (!peerEnglish || !hasEnglish()) return ru;
-        if (englishBitLength(t) >= ru.bits) return ru;
-        Encoded en = encodeEnglish(t);
-        return en.frames.size() <= ru.frames.size() ? en : ru;
+        return encodeBest(t, peerEnglish ? CAP_NEW : 0);
+    }
+
+    /** Самый короткий способ для собеседника с маской возможностей caps: обычный, со словарём слов, английский. */
+    public Encoded encodeBest(String t, int caps) {
+        Encoded best = encode(t);
+        if ((caps & CAP_DICT) != 0 && hasDict() && dictBitLength(t) < best.bits) {
+            Encoded d = encodeDict(t);
+            if (d.frames.size() <= best.frames.size()) best = d;
+        }
+        if ((caps & CAP_NEW) != 0 && hasEnglish() && englishBitLength(t) < best.bits) {
+            Encoded en = encodeEnglish(t);
+            if (en.frames.size() <= best.frames.size()) best = en;
+        }
+        return best;
+    }
+
+    /** Сколько бит займёт текст лучшим способом для этого собеседника; kind[0] — 0 обычный, 1 словарь, 2 английский. */
+    public int bestBitLength(String t, int caps, int[] kind) {
+        int b = bitLength(t), k = 0;
+        if ((caps & CAP_DICT) != 0 && hasDict()) {
+            int d = dictBitLength(t);
+            if (d < b) {
+                b = d;
+                k = 1;
+            }
+        }
+        if ((caps & CAP_NEW) != 0 && hasEnglish() && t.length() >= 8) {
+            int en = englishBitLength(t);
+            if (en < b) {
+                b = en;
+                k = 2;
+            }
+        }
+        if (kind != null && kind.length > 0) kind[0] = k;
+        return b;
     }
 
     /** Маяк записной книжки: "у меня ZX-SMS, меня зовут ...". */
@@ -524,6 +598,8 @@ public final class ZxCodec {
                     for (int i = 0; i < c.total; i++) c.missing[i] = d.bits(1) == 1;
                 } else if (c.svc == SVC_EN) {
                     c.text = english().decompress(d);
+                } else if (c.svc == SVC_DICT) {
+                    c.text = text4().decompress(d, dict);
                 } else throw new IllegalArgumentException("неизвестный тип 6." + c.svc);
                 break;
             default:

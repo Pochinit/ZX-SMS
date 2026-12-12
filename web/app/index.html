@@ -186,7 +186,7 @@ textarea.inp::placeholder { color:#7070FF; }
 <script>
 'use strict';
 /* ZX-SMS для iPhone (и любого браузера). Приложение создал GeX, г. Севастополь, 2026. */
-var APP_VERSION = '3.8';
+var APP_VERSION = '3.10';
 var $ = function (id) { return document.getElementById(id); };
 var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 var standalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -1506,9 +1506,10 @@ show('s-list');
 renderList();
 requestAnimationFrame(function () { drawRainbow(document.querySelector('#s-list .rainbow')); });
 Promise.all([fetch('corpus.txt').then(function (r) { return r.text(); }), fetch('formulas.txt').then(function (r) { return r.text(); }),
-  fetch('corpus_en.txt').then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; })]).then(function (t) {
-  codec = new ZX.Codec(t[0], t[1], t[2] || null);
-  ZX.setCaps(ZX.CAP_NEW); // iPhone читает новые форматы, но на «прочитано» и дозапрос не отвечает (SMS шлёт человек)
+  fetch('corpus_en.txt').then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; }),
+  fetch('dict_ru.txt').then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; })]).then(function (t) {
+  codec = new ZX.Codec(t[0], t[1], t[2] || null, t[3] || null);
+  ZX.setCaps(ZX.CAP_NEW | (t[3] ? ZX.CAP_DICT : 0)); // iPhone читает новые форматы и словарь, на служебные не отвечает // iPhone читает новые форматы, но на «прочитано» и дозапрос не отвечает (SMS шлёт человек)
   updateStats();
   handleHash();
 }).catch(function () { toast('R Tape loading error: нет corpus.txt'); });
