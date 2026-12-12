@@ -726,6 +726,78 @@ public final class Zx {
         return sb == null ? s : sb;
     }
 
+    /** Смайлик в строке ввода: картинка поверх кода, сам текст (и его сжатие) не меняется. */
+    public static final class SmileSpan extends android.text.style.ImageSpan {
+        SmileSpan(android.graphics.drawable.Drawable d) {
+            super(d, android.text.style.DynamicDrawableSpan.ALIGN_BOTTOM);
+        }
+    }
+
+    /** Показать смайлики прямо при наборе: старые картинки снять, по кодам повесить новые. */
+    public static void smileSpans(Context c, android.text.Editable e, float textPx) {
+        for (SmileSpan sp : e.getSpans(0, e.length(), SmileSpan.class)) e.removeSpan(sp);
+        String s = e.toString();
+        int size = Math.max(8, Math.round(textPx * (modern(c) ? 1.25f : 1.5f)));
+        for (int i = 0; i < s.length(); ) {
+            int m = smileAt(s, i);
+            if (m < 0) {
+                i++;
+                continue;
+            }
+            android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(c.getResources(), smileBitmap(c, m / 1000, size));
+            d.setFilterBitmap(false);
+            d.setBounds(0, 0, size, size);
+            e.setSpan(new SmileSpan(d), i, i + m % 1000, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            i += m % 1000;
+        }
+    }
+
+    /** Прошивка, которая сама спрашивает про каждую SMS стороннего приложения (даже основного). */
+    public static String askingFirmware() {
+        String m = (android.os.Build.MANUFACTURER + " " + android.os.Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+        if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")) return "xiaomi";
+        if (m.contains("oppo") || m.contains("realme") || m.contains("oneplus")) return "oppo";
+        if (m.contains("vivo") || m.contains("iqoo")) return "vivo";
+        if (m.contains("meizu")) return "meizu";
+        return null;
+    }
+
+    /** Открыть разрешения ZX-SMS: на Xiaomi — сразу экран «Другие разрешения» (там «Отправка SMS»). */
+    public static void openSmsPermissions(Context c) {
+        String pkg = c.getPackageName();
+        android.content.Intent[] tries = {
+                new android.content.Intent("miui.intent.action.APP_PERM_EDITOR")
+                        .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                        .putExtra("extra_pkgname", pkg),
+                new android.content.Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", pkg),
+                new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", pkg, null))};
+        for (android.content.Intent i : tries) {
+            try {
+                i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /** Что нажать, чтобы прошивка перестала спрашивать про каждую SMS. */
+    public static String smsAskHelp(String fw) {
+        if ("xiaomi".equals(fw))
+            return "Xiaomi / Redmi / POCO (MIUI, HyperOS) спрашивает про каждую SMS стороннего приложения — даже если оно основное. "
+                    + "Это настройка самой прошивки, приложение её обойти не может.\n\n"
+                    + "Нажмите НАСТРОЙКИ ниже → «Другие разрешения» (или «Разрешения») → «Отправка SMS» → «Разрешить». "
+                    + "Если кнопка открыла не то: Настройки › Приложения › Все приложения › ZX-SMS › Разрешения приложений › Другие разрешения.";
+        if ("oppo".equals(fw))
+            return "OPPO / realme / OnePlus (ColorOS) спрашивает про каждую SMS стороннего приложения.\n\n"
+                    + "Нажмите НАСТРОЙКИ ниже → Разрешения → SMS → «Разрешить»; если есть пункт «Отправка SMS» или «Платные SMS» — тоже «Разрешить».";
+        if ("vivo".equals(fw))
+            return "vivo / iQOO спрашивает про каждую SMS стороннего приложения.\n\n"
+                    + "Нажмите НАСТРОЙКИ ниже → Разрешения → «Отправка SMS» → «Разрешить» (или i Manager › Диспетчер приложений › Разрешения).";
+        return "Если система спрашивает про каждую SMS: НАСТРОЙКИ ниже → Разрешения → SMS / «Отправка SMS» → «Разрешить».";
+    }
+
     public static void notifyUi(Context c) {
         android.content.Intent i = new android.content.Intent(ACTION_UPDATE);
         i.setPackage(c.getPackageName());

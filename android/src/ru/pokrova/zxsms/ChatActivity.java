@@ -211,6 +211,7 @@ public class ChatActivity extends Activity {
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
 
             public void afterTextChanged(Editable e) {
+                Zx.smileSpans(ChatActivity.this, e, input.getTextSize()); // смайлики сразу картинкой
                 updateStats();
             }
         });
@@ -231,6 +232,7 @@ public class ChatActivity extends Activity {
             input.setTypeface(Typeface.DEFAULT);
             input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         }
+        Zx.smileSpans(this, input.getText(), input.getTextSize()); // размер картинок — под новый шрифт
     }
 
     @Override
@@ -669,7 +671,20 @@ public class ChatActivity extends Activity {
             else SimDialog.show(this, null);
             return false;
         }
+        firmwareTip();
         return true;
+    }
+
+    /** Один раз на Xiaomi/OPPO/vivo: как убрать окно «приложение отправит SMS» перед каждой SMS. */
+    private void firmwareTip() {
+        String fw = Zx.askingFirmware();
+        if (fw == null || Zx.prefs(this).getBoolean("fwTip", false)) return;
+        Zx.prefs(this).edit().putBoolean("fwTip", true).apply();
+        new ZxDialog(this).setTitle("СИСТЕМА БУДЕТ СПРАШИВАТЬ?")
+                .setMessage(Zx.smsAskHelp(fw) + "\n\nПока окно висит, SMS не уходит, а через несколько секунд оно само жмёт «Отмена» — "
+                        + "длинные сообщения и картинки тогда застревают. Это сообщение уходит как обычно.")
+                .setPositiveButton("НАСТРОЙКИ", (d, w) -> Zx.openSmsPermissions(this))
+                .setNegativeButton("ПОТОМ", null).show();
     }
 
     private void send() {

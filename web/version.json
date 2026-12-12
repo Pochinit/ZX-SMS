@@ -1,10 +1,10 @@
 {
-  "versionCode": 14,
-  "versionName": "3.8",
+  "versionCode": 15,
+  "versionName": "3.9",
   "webVersion": "3.8",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "cdd0858711975c19d5f6951331e499993baa51cad9f9346100a6239984fdef78",
+  "sha256": "6a5bd20f551ab97eb9054a73e37747c998fc637338468b1609c7720e1cd6a750",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Дозапрос недошедших частей, «прочитано», отправка по времени и ожидание сети, SOS-маяк и расстояние до точки, английский словарь, рисунки плотнее на 5–6 %, счётчик SMS, справка «Что помогает»"
+  "notes": "Пауза между SMS пачки (АВТО: картинки на 10–16 SMS больше не режутся), смайлики прямо при наборе, подсказка для Xiaomi/OPPO/vivo, которые спрашивают про каждую SMS"
 }

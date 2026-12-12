@@ -20,9 +20,10 @@ import java.util.Locale;
  * Отправка ZX-SMS через очередь.
  *
  * Почему очередь: некоторые прошивки (ColorOS/OPPO, MIUI, часть Samsung) теряют или отклоняют SMS,
- * если приложение отдаёт их системе пачкой без паузы. Здесь кадры уходят строго по одному:
- * следующий — только после подтверждения оператора (SENT) о предыдущем, при ошибке — до 3 повторов
- * с нарастающей паузой. Если прошивка решила кодировать SMS в Юникоде и делит кадр на части,
+ * если приложение отдаёт их системе пачкой без паузы, а операторы режут «пачки» как спам. Здесь кадры
+ * уходят строго по одному: следующий — только после подтверждения оператора (SENT) о предыдущем и паузы
+ * (НАСТРОЙКИ › ПАУЗА МЕЖДУ SMS; в режиме АВТО — 1,5 с, с 4-й SMS подряд 5 с, с 11-й 10 с, а после каждой
+ * ошибки пауза удваивается до минуты и потом плавно сходит). При ошибке — до 5 повторов. Если прошивка решила кодировать SMS в Юникоде и делит кадр на части,
  * кадр уходит составной SMS (приёмник ZX-SMS склеит) и пользователь получает предупреждение.
  */
 public final class Sender {
@@ -35,8 +36,30 @@ public final class Sender {
     private static final long NET_WAIT_MS = 24 * 3600_000L, NET_RETRY_MS = 120_000L;
     /** Сколько раз досылать части одного сообщения по просьбе получателя. */
     private static final int MAX_RESEND = 3;
-    private static final int MAX_TRIES = 3;
-    private static final long GAP_MS = 700;      // пауза между кадрами
+    private static final int MAX_TRIES = 5;
+    private static final long GAP_MS = 700;      // минимальная пауза между кадрами
+    /** Пачка: сколько SMS ушло подряд (паузы меньше минуты) и штраф за недавние ошибки. */
+    private static int burst;
+    private static long lastSentAt, penalty;
+
+    /** Пауза между SMS из настроек, секунды; -1 — АВТО. */
+    public static int pauseSetting(Context c) {
+        return Zx.prefs(c).getInt("smsPause", -1);
+    }
+
+    /** Сколько ждать перед следующей SMS очереди. */
+    private static long gap(Context c) {
+        int p = pauseSetting(c);
+        long base;
+        if (p >= 0) base = Math.max(GAP_MS, p * 1000L);
+        else base = burst < 3 ? 1500 : burst < 10 ? 5000 : 10000;
+        return base + penalty;
+    }
+
+    /** Ошибка отправки: следующая попытка и все SMS после неё — реже (оператор или прошивка режут пачку). */
+    private static void slowDown(int resultCode) {
+        penalty = resultCode == 5 ? 60_000 : Math.min(60_000, Math.max(10_000, penalty * 2));
+    }
     private static final long TIMEOUT_MS = 60000; // нет ответа от системы — считаем попытку неудачной
 
     private static final Handler H = new Handler(Looper.getMainLooper());
@@ -323,8 +346,30 @@ public final class Sender {
 
     // ---------------- обработчик очереди ----------------
     /** Запустить/продолжить отправку. Можно вызывать сколько угодно раз. */
+    /** Раньше этого времени следующую SMS не отдаём, кто бы ни позвал kick (экран, новое сообщение, будильник). */
+    private static long notBefore;
+    private static Context appCtx;
+    private static final Runnable KICK = () -> {
+        if (appCtx != null) kick(appCtx);
+    };
+
+    /** Следующая SMS очереди — не раньше чем через ms. */
+    private static void pause(Context c, long ms) {
+        appCtx = c.getApplicationContext();
+        notBefore = System.currentTimeMillis() + ms;
+        H.removeCallbacks(KICK);
+        H.postDelayed(KICK, ms);
+    }
+
     public static synchronized void kick(Context c) {
         final Context app = c.getApplicationContext();
+        long wait = notBefore - System.currentTimeMillis();
+        if (wait > 0) { // пауза между SMS ещё идёт — не сокращаем её
+            appCtx = app;
+            H.removeCallbacks(KICK);
+            H.postDelayed(KICK, wait + 50);
+            return;
+        }
         Db db = Db.get(app);
         Db.OutFrame cur = db.inflight();
         if (cur != null) {
@@ -407,9 +452,10 @@ public final class Sender {
                 db.later(f.id, System.currentTimeMillis() + NET_RETRY_MS, f.tries);
                 if (m != null) db.setStatus(f.msgId, Db.ST_SENDING, "ЖДУ СЕТЬ");
                 Zx.notifyUi(c);
-                H.postDelayed(() -> kick(c), GAP_MS);
+                pause(c, GAP_MS);
                 return;
             }
+            slowDown(resultCode);
             failAttempt(c, f, why);
             return;
         }
@@ -420,12 +466,18 @@ public final class Sender {
         }
         db.setOut(f.id, Db.Q_DONE, f.tries, 0);
         db.partSent(f.msgId);
+        long now = System.currentTimeMillis();
+        burst = now - lastSentAt < 60_000 ? burst + 1 : 1;
+        lastSentAt = now;
+        penalty = penalty < 2000 ? 0 : penalty / 2;
         // в «Отправленные» общей переписки (если ZX-SMS — основное приложение): один раз и расшифровкой, а не кадрами
         Db.Msg m = db.msg(f.msgId);
         if (m != null && m.sent >= m.parts) SmsStore.insertSent(c, f.phone, Zx.readable(m.kind, m.text));
         log(c, "msg " + f.msgId + " часть " + (f.idx + 1) + ": 0 OK");
         Zx.notifyUi(c);
-        H.postDelayed(() -> kick(c), GAP_MS);
+        long g = gap(c);
+        if (g > 3000) log(c, "пауза " + g / 1000 + " с перед следующей SMS");
+        pause(c, g);
     }
 
     private static void failAttempt(Context c, Db.OutFrame f, String why) {
@@ -434,7 +486,7 @@ public final class Sender {
         if (tries < MAX_TRIES) {
             db.setOut(f.id, Db.Q_PENDING, tries, 0);
             db.setStatus(f.msgId, Db.ST_SENDING, "повтор " + tries + ": " + why);
-            H.postDelayed(() -> kick(c), 3000L * tries);
+            pause(c, 3000L * tries + penalty);
         } else {
             db.setOut(f.id, Db.Q_FAILED, tries, 0);
             db.failRest(f.msgId);

@@ -497,7 +497,8 @@ public class MainActivity extends Activity {
                 "SIM ДЛЯ ОТПРАВКИ",
                 "ТОЛЬКО ЭТА SIM: " + onOff(Sender.onlySim(this)),
                 "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ"),
-                "ОТЧЁТ О ПРОЧТЕНИИ: " + onOff(ChatActivity.readReceipts(this))};
+                "ОТЧЁТ О ПРОЧТЕНИИ: " + onOff(ChatActivity.readReceipts(this)),
+                "ПАУЗА МЕЖДУ SMS: " + pauseName(Sender.pauseSetting(this))};
         submenu("НАСТРОЙКИ", items, (d, w) -> {
             switch (w) {
                 case 0: myName(); return;
@@ -530,6 +531,9 @@ public class MainActivity extends Activity {
                     else Toast.makeText(this, "Отчёты о прочтении не отправляются", Toast.LENGTH_SHORT).show();
                     break;
                 }
+                case 7:
+                    pauseDialog();
+                    return;
             }
             menuSettings();
         }, this::menu);
@@ -542,7 +546,7 @@ public class MainActivity extends Activity {
                 "ТЕСТ СЖАТИЯ",
                 "БЕЗОПАСНОСТЬ",
                 "КАК ЭТО РАБОТАЕТ",
-                "ЕСЛИ SMS НЕ УХОДЯТ (OPPO, XIAOMI...)",
+                "ЕСЛИ SMS НЕ УХОДЯТ / НЕ ПРИХОДЯТ",
                 "ЧТО ПОМОГАЕТ: ЭКОНОМИЯ И СВЯЗЬ",
                 "СЧЁТЧИК SMS",
                 "НАПИСАТЬ АВТОРУ"};
@@ -689,18 +693,52 @@ public class MainActivity extends Activity {
     }
 
     private void sendHelp() {
-        textDialog("ЕСЛИ SMS НЕ УХОДЯТ",
-                "ZX-SMS теперь шлёт части по одной и ждёт подтверждения от оператора, при ошибке повторяет до 3 раз. "
+        String fw = Zx.askingFirmware();
+        String text = "ZX-SMS шлёт части по одной, ждёт подтверждения от оператора и делает паузу между SMS "
+                        + "(НАСТРОЙКИ › ПАУЗА МЕЖДУ SMS), при ошибке повторяет до 5 раз и сам замедляется. "
                         + "Если всё равно не уходит — проверьте по порядку:\n\n"
-                        + "1. ДОСТУП К SMS «РАЗРЕШИТЬ», А НЕ «СПРАШИВАТЬ».\nOPPO/realme (ColorOS): Настройки → Приложения → Управление приложениями → ZX-SMS → "
-                        + "Разрешения → SMS → «Разрешить». Иначе система молча блокирует все SMS, кроме первой.\n\n"
-                        + "2. ОТПРАВКА SMS В ФОНЕ.\nColorOS: там же → «Отправка SMS» / «Платные SMS» → «Разрешить». "
-                        + "MIUI: Разрешения → Другие → «Отправка SMS» → «Разрешить».\n\n"
+                        + "1. ОКНО «ПРИЛОЖЕНИЕ ОТПРАВИТ SMS» ПЕРЕД КАЖДОЙ SMS.\n" + Zx.smsAskHelp(fw) + "\n\n"
+                        + "2. ОПЕРАТОР РЕЖЕТ ПАЧКИ.\nКартинка на 10–16 SMS может упереться в антиспам оператора. "
+                        + "НАСТРОЙКИ › ПАУЗА МЕЖДУ SMS › 15 или 30 С — дольше, зато доходит.\n\n"
                         + "3. ЭКОНОМИЯ БАТАРЕИ.\nZX-SMS → Батарея → «Разрешить фоновую активность» / «Без ограничений».\n\n"
                         + "4. ДВЕ SIM.\nЕсли в телефоне «Спрашивать каждый раз» — выберите SIM здесь: МЕНЮ → SIM ДЛЯ ОТПРАВКИ.\n\n"
                         + "5. КОДИРОВКА SMS.\nСообщения → Настройки → «Кодировка» → «GSM-алфавит» или «Авто». В режиме «Юникод» каждая ZX-SMS стоит 3 SMS.\n\n"
                         + "6. ЛИМИТ ANDROID.\nAndroid просит подтверждение, если приложение шлёт больше 30 SMS за 30 минут — нажмите «Разрешить всегда».\n\n"
-                        + "Точную причину видно в МЕНЮ → ЖУРНАЛ ОТПРАВКИ (коды ошибок оператора).", Zx.B_WHITE);
+                        + "7. ZX-SMS ПРИХОДЯТ В ОБЫЧНЫЕ «СООБЩЕНИЯ», А ЗДЕСЬ ИХ НЕТ.\nПока ZX-SMS не основное приложение, каждую SMS видят оба — "
+                        + "в «Сообщениях» кадр выглядит абракадаброй, в ZX-SMS — расшифровкой. Если в ZX-SMS пусто, прошивка не будит его при новой SMS: "
+                        + "включите «Автозапуск» (Xiaomi: Настройки › Приложения › ZX-SMS › Автозапуск; OPPO/vivo: «Автозапуск» или "
+                        + "«Разрешить фоновую активность») и проверьте, что доступ к SMS выдан. Проще всего — МЕНЮ › СДЕЛАТЬ ОСНОВНЫМ.\n\n"
+                        + "Точную причину видно в МЕНЮ → ЖУРНАЛ ОТПРАВКИ (коды ошибок оператора).";
+        TextView tv = Zx.text(this, text, 8, Zx.B_WHITE);
+        tv.setTextIsSelectable(true);
+        int p = Zx.dp(this, 14);
+        tv.setPadding(p, p, p, p);
+        tv.setBackgroundColor(Zx.BLACK);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new ZxDialog(this).setTitle("ЕСЛИ SMS НЕ УХОДЯТ / НЕ ПРИХОДЯТ").setView(sv)
+                .setPositiveButton("НАСТРОЙКИ ZX-SMS", (d, w) -> Zx.openSmsPermissions(this))
+                .setNegativeButton("OK", null).show();
+    }
+
+    private static final int[] PAUSES = {-1, 1, 5, 15, 30, 60};
+
+    private static String pauseName(int p) {
+        return p < 0 ? "АВТО" : p + " С";
+    }
+
+    /** Пауза между SMS одной пачки: оператор или прошивка режут частые SMS как спам. */
+    private void pauseDialog() {
+        String[] items = new String[PAUSES.length];
+        for (int i = 0; i < PAUSES.length; i++)
+            items[i] = PAUSES[i] < 0 ? "АВТО (1,5 С › 5 › 10 С, ПОСЛЕ ОШИБКИ — ДОЛЬШЕ)" : PAUSES[i] + " С";
+        new ZxDialog(this).setTitle("ПАУЗА МЕЖДУ SMS")
+                .setItems(items, (d, w) -> {
+                    Zx.prefs(this).edit().putInt("smsPause", PAUSES[w]).apply();
+                    Toast.makeText(this, "Пауза: " + pauseName(PAUSES[w]), Toast.LENGTH_SHORT).show();
+                    menuSettings();
+                })
+                .setNegativeButton("ОТМЕНА", (d, w) -> menuSettings()).show();
     }
 
     /** Что помогает: как платить меньше и как связаться, когда связь плохая. */
