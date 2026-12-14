@@ -429,7 +429,7 @@ public class MainActivity extends Activity {
                 .setMessage("Сообщения от этого номера будут приходить молча — без уведомлений и звука — и лежать в МЕНЮ › СПАМ.\n\n"
                         + (days == 0 ? "Сейчас настроено: удалять сразу — новые сообщения сохраняться не будут."
                         : days < 0 ? "Хранятся, пока не удалите сами." : "Удаляются сами через " + Folders.daysName(Folders.SPAM_DAYS, Folders.SPAM_NAMES, days).toLowerCase() + ".")
-                        + "\n\nСрок — МЕНЮ › НАСТРОЙКИ › СПАМ.")
+                        + "\n\nСрок — МЕНЮ › СОРТИРОВКА SMS.")
                 .setPositiveButton("В СПАМ", (d, w) -> {
                     Db.get(this).setFolder(ch.k, Folders.SPAM);
                     Notifier.cancel(this, ch.k);
@@ -497,7 +497,7 @@ public class MainActivity extends Activity {
                 "ТЕМА: " + Zx.THEME_NAMES[Zx.theme(this)] + SUB,
                 "ЗВУК" + SUB,
                 "НАСТРОЙКИ" + SUB,
-                "СПАМ (" + spamCount() + ")",
+                "СОРТИРОВКА SMS" + SUB,
                 "ПОМОЩЬ" + SUB,
                 "♥ ПОДДЕРЖАТЬ АВТОРА"};
         submenu("ZX-SMS v" + Updater.myVersionName(this), items, (d, w) -> {
@@ -506,7 +506,7 @@ public class MainActivity extends Activity {
                 case 1: menuTheme(); break;
                 case 2: menuSound(); break;
                 case 3: menuSettings(); break;
-                case 4: openSpam(); break;
+                case 4: menuSort(); break;
                 case 5: menuHelp(); break;
                 case 6: donate(); break;
             }
@@ -640,11 +640,7 @@ public class MainActivity extends Activity {
                 "ТОЛЬКО ЭТА SIM: " + onOff(Sender.onlySim(this)),
                 "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ"),
                 "ОТЧЁТ О ПРОЧТЕНИИ: " + onOff(ChatActivity.readReceipts(this)),
-                "ПАУЗА МЕЖДУ SMS: " + pauseName(Sender.pauseSetting(this)),
-                "ИМЕНА ИЗ ТЕЛЕФОННОЙ КНИГИ: " + onOff(Phonebook.active(this)),
-                "ПАПКИ SMS (БАНКИ, ГОС, АКЦИИ...): " + onOff(Folders.on(this)),
-                "ХРАНЕНИЕ SMS: " + (Folders.keepDays(this) == 0 ? "ВСЁ" : Folders.daysName(Folders.KEEP_DAYS, Folders.KEEP_NAMES, Folders.keepDays(this))) + SUB,
-                "СПАМ: " + Folders.daysName(Folders.SPAM_DAYS, Folders.SPAM_NAMES, Folders.spamDays(this)) + SUB};
+                "ПАУЗА МЕЖДУ SMS: " + pauseName(Sender.pauseSetting(this))};
         submenu("НАСТРОЙКИ", items, (d, w) -> {
             switch (w) {
                 case 0: myName(); return;
@@ -680,21 +676,48 @@ public class MainActivity extends Activity {
                 case 7:
                     pauseDialog();
                     return;
-                case 8:
-                    phonebookToggle();
-                    return;
-                case 9: {
+            }
+            menuSettings();
+        }, this::menu);
+    }
+
+    /** СОРТИРОВКА SMS: папки, спам, хранение, имена из телефонной книги — всё в одном месте. */
+    private void menuSort() {
+        int keep = Folders.keepDays(this);
+        String[] items = {
+                "ПАПКИ (БАНКИ, ГОС, АКЦИИ, СЕРВИСЫ): " + onOff(Folders.on(this)),
+                "ОТКРЫТЬ СПАМ (" + spamCount() + ")",
+                "СКОЛЬКО ХРАНИТЬ СПАМ: " + Folders.daysName(Folders.SPAM_DAYS, Folders.SPAM_NAMES, Folders.spamDays(this)) + SUB,
+                "ОЧИСТКА СТАРЫХ SMS: " + (keep == 0 ? "ВЫКЛ" : Folders.daysName(Folders.KEEP_DAYS, Folders.KEEP_NAMES, keep)
+                        + (Folders.keepMainToo(this) ? ", ВСЁ" : ", РАССЫЛКИ")) + SUB,
+                "ИМЕНА ИЗ ТЕЛЕФОННОЙ КНИГИ: " + onOff(Phonebook.active(this)),
+                "КАК ЭТО РАБОТАЕТ"};
+        submenu("СОРТИРОВКА SMS", items, (d, w) -> {
+            switch (w) {
+                case 0: {
                     boolean on = !Folders.on(this);
                     Zx.prefs(this).edit().putBoolean("folders", on).apply();
-                    Toast.makeText(this, on ? "Обычные SMS раскладываются по папкам: БАНКИ, ГОС, АКЦИИ, СЕРВИСЫ. Знакомые — в ОБЩИХ"
+                    Toast.makeText(this, on ? "Обычные SMS раскладываются по папкам. Знакомые — всегда в ОБЩИХ"
                             : "Все чаты в одном списке", Toast.LENGTH_LONG).show();
                     refresh();
                     break;
                 }
-                case 10: keepDialog(); return;
-                case 11: spamDialog(); return;
+                case 1: openSpam(); return;
+                case 2: spamDialog(); return;
+                case 3: keepDialog(); return;
+                case 4: phonebookToggle(); return;
+                case 5:
+                    textDialog("СОРТИРОВКА SMS",
+                            "Работает, когда ZX-SMS — основное SMS-приложение. Всё считается на телефоне.\n\n"
+                                    + "ОБЩИЕ — люди: личные номера, книга ZX-SMS, телефонная книга, те, кому вы писали.\n"
+                                    + "ГОС — МЧС, Госуслуги, тревоги и оповещения.\nБАНКИ — 900, банки, покупки и переводы.\n"
+                                    + "АКЦИИ — скидки и промокоды.\nСЕРВИСЫ — коды, доставка, операторы связи.\n\n"
+                                    + "Не туда попало? Долгое нажатие на чат › ПАПКА.\n"
+                                    + "Надоедают? Долгое нажатие › В СПАМ: сообщения придут молча и удалятся сами.\n\n"
+                                    + "Уведомления о новых SMS приходят из любой папки, кроме СПАМА.", Zx.B_WHITE);
+                    return;
             }
-            menuSettings();
+            menuSort();
         }, this::menu);
     }
 
@@ -703,7 +726,7 @@ public class MainActivity extends Activity {
         if (Phonebook.active(this)) {
             Zx.prefs(this).edit().putBoolean("phonebook", false).apply();
             Toast.makeText(this, "Имена из телефонной книги больше не подставляются (уже записанные остаются)", Toast.LENGTH_LONG).show();
-            menuSettings();
+            menuSort();
             return;
         }
         new ZxDialog(this).setTitle("ИМЕНА ИЗ ТЕЛЕФОННОЙ КНИГИ")
@@ -716,7 +739,7 @@ public class MainActivity extends Activity {
                     Zx.prefs(this).edit().putBoolean("phonebook", true).remove("pbSyncAt").apply();
                     if (Phonebook.allowed(this)) phonebookNow();
                     else requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_BOOK);
-                }).setNegativeButton("ОТМЕНА", (d, w) -> menuSettings()).show();
+                }).setNegativeButton("ОТМЕНА", (d, w) -> menuSort()).show();
     }
 
     private void phonebookNow() {
@@ -735,7 +758,7 @@ public class MainActivity extends Activity {
             if (days == 0) {
                 Zx.prefs(this).edit().putInt("keepDays", 0).apply();
                 Toast.makeText(this, "Очистка выключена — все SMS хранятся", Toast.LENGTH_SHORT).show();
-                menuSettings();
+                menuSort();
                 return;
             }
             new ZxDialog(this).setTitle("ЧТО ЧИСТИТЬ? (" + Folders.KEEP_NAMES[w] + ")")
@@ -751,7 +774,7 @@ public class MainActivity extends Activity {
                                         refresh();
                                         Toast.makeText(this, "Очистка включена", Toast.LENGTH_SHORT).show();
                                     }).setNegativeButton("ОТМЕНА", null).show()).show();
-        }).setNegativeButton("< НАЗАД", (d, w) -> menuSettings()).show();
+        }).setNegativeButton("< НАЗАД", (d, w) -> menuSort()).show();
     }
 
     /** СПАМ: сколько хранить. По умолчанию 3 месяца. */
@@ -764,8 +787,8 @@ public class MainActivity extends Activity {
             Folders.cleanup(this, true);
             refresh();
             Toast.makeText(this, w == 0 ? "Сообщения от номеров в спаме не сохраняются" : "Спам: " + Folders.SPAM_NAMES[w].toLowerCase(), Toast.LENGTH_SHORT).show();
-            menuSettings();
-        }).setNegativeButton("< НАЗАД", (d, w) -> menuSettings()).show();
+            menuSort();
+        }).setNegativeButton("< НАЗАД", (d, w) -> menuSort()).show();
     }
 
     /** ПОМОЩЬ. */

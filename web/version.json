@@ -3,7 +3,7 @@
   "versionName": "3.13",
   "webVersion": "3.10",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "59bd22be18c039708d70c7b9cc2207c1c39aefc942475b0f373745ecf4e9da90",
+  "sha256": "63c727df085689a1df5524a3ce2c1d174f07f2c46112bb857272230c810753d9",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
   "notes": "Папки SMS (банки, гос, акции, сервисы), СПАМ, очистка старых SMS, имена из телефонной книги"
