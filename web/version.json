@@ -1,10 +1,10 @@
 {
-  "versionCode": 18,
-  "versionName": "3.12",
+  "versionCode": 19,
+  "versionName": "3.13",
   "webVersion": "3.10",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "0eefa9647b7a7c0979fd06056ee9d83b93435f12a57c046e46587e6f8e1b081b",
+  "sha256": "59bd22be18c039708d70c7b9cc2207c1c39aefc942475b0f373745ecf4e9da90",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Черновики, картинки абонентов; приложение больше не запускается само при включении телефона"
+  "notes": "Папки SMS (банки, гос, акции, сервисы), СПАМ, очистка старых SMS, имена из телефонной книги"
 }

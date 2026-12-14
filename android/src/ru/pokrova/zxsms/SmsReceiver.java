@@ -54,6 +54,8 @@ public class SmsReceiver extends BroadcastReceiver {
             try {
                 for (Map.Entry<String, StringBuilder> e : bodies.entrySet()) {
                     String from = e.getKey(), body = e.getValue().toString();
+                    // СПАМ с настройкой «удалять сразу»: не сохраняем вовсе
+                    if (Folders.spamDays(c) == 0 && Folders.isSpam(c, Zx.keyOf(from))) continue;
                     Long d = dates.get(from);
                     long date = d == null ? System.currentTimeMillis() : d;
                     if (simOk && !ZxCodec.findFrames(body).isEmpty()) {
@@ -75,7 +77,9 @@ public class SmsReceiver extends BroadcastReceiver {
         String k = Zx.keyOf(from);
         Db db = Db.get(c);
         db.ensureChat(k, from, null);
+        Phonebook.syncOne(c, k, from); // имя из телефонной книги (если включено)
         long id = db.insertMsg(k, false, body, System.currentTimeMillis(), Db.ST_IN, 1, ZxCodec.plainSmsCount(body), Db.KIND_SMS, null);
+        Folders.autoFile(c, k, from, body); // разложить по папкам (банк, гос, акции, сервисы)
         Zx.notifyUi(c);
         Db.Chat ch = db.chat(k);
         Db.Msg m = db.msg(id);
@@ -110,6 +114,7 @@ public class SmsReceiver extends BroadcastReceiver {
         Db db = Db.get(c);
         db.ensureChat(k, from, null);
         db.seenZx(k, from, null, -1, f.version);
+        Phonebook.syncOne(c, k, from); // у него ZX-SMS: в книгу ZX-SMS под именем из телефонной книги
         if (f.payload == null) {
             String why = f.version < ZxCodec.VERSION
                     ? "[ZX: у собеседника старая версия ZX-SMS (протокол v" + f.version + "). Попросите его обновиться]"

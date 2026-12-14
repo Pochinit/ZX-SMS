@@ -43,6 +43,11 @@ public class MainActivity extends Activity {
     private final List<Db.Chat> chats = new ArrayList<>();
     private ChatAdapter adapter;
     private TextView permBar, emptyView;
+    /** Текущая папка списка; СПАМ открывается из МЕНЮ. */
+    private String box = Folders.MAIN;
+    private LinearLayout tabs;
+    private android.widget.HorizontalScrollView tabScroll;
+    private static final int REQ_BOOK = 9;
     private EditText dlgPhone;
     private String dlgName;
     private AlertDialog newDlg;
@@ -70,6 +75,16 @@ public class MainActivity extends Activity {
         pl.topMargin = Zx.dp(this, 6);
         root.addView(permBar, pl);
         permBar.setOnClickListener(v -> askPerms());
+
+        // папки: ОБЩИЕ | БАНКИ | ГОС | АКЦИИ | СЕРВИСЫ (видны, когда есть что раскладывать)
+        tabScroll = new android.widget.HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabScroll.addView(tabs);
+        LinearLayout.LayoutParams tl = Zx.lp(-1, -2, 0);
+        tl.topMargin = Zx.dp(this, 6);
+        root.addView(tabScroll, tl);
 
         FrameLayout listBox = new FrameLayout(this);
         listBox.setBackgroundColor(Zx.BLACK);
@@ -167,6 +182,9 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(upd, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(upd, f);
         Sender.kick(this);
+        Folders.sortExistingOnce(this); // после обновления — разложить старые чаты
+        Folders.cleanup(this, false); // хранение SMS и срок СПАМА (не чаще раза в 12 ч)
+        Phonebook.syncSoon(this, this::refresh); // имена из телефонной книги (если включено)
         refresh();
         permBar.setVisibility(hasPerms() ? View.GONE : View.VISIBLE);
     }
@@ -181,9 +199,59 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        List<Db.Chat> all = Db.get(this).chats();
+        boolean on = Folders.on(this);
+        java.util.Map<String, int[]> cnt = new java.util.HashMap<>(); // папка → {чатов, непрочитанных}
+        for (Db.Chat ch : all) {
+            String f = on || Folders.SPAM.equals(Folders.of(ch)) ? Folders.of(ch) : Folders.MAIN;
+            int[] n = cnt.get(f);
+            if (n == null) cnt.put(f, n = new int[2]);
+            n[0]++;
+            n[1] += ch.unread;
+        }
+        if (!Folders.SPAM.equals(box) && (!on || !cnt.containsKey(box))) box = Folders.MAIN;
         chats.clear();
-        chats.addAll(Db.get(this).chats());
+        for (Db.Chat ch : all) {
+            String f = Folders.of(ch);
+            if (!on && !Folders.SPAM.equals(f)) f = Folders.MAIN;
+            if (f.equals(box)) chats.add(ch); // ORDER BY last_ts DESC — последнее сверху
+        }
         adapter.notifyDataSetChanged();
+        buildTabs(on, cnt);
+        emptyView.setText(Folders.MAIN.equals(box)
+                ? "НЕТ ЧАТОВ\n\nНАЖМИ «НОВЫЙ ЧАТ»,\nВВЕДИ НОМЕР ДРУГА\nС УСТАНОВЛЕННЫМ ZX-SMS\n\nПРИЛОЖЕНИЕ СОЗДАЛ GeX\nг. СЕВАСТОПОЛЬ, 2026"
+                : "В ПАПКЕ «" + Folders.name(box) + "» ПУСТО");
+    }
+
+    /** Вкладки папок: только непустые; если всё в ОБЩИХ и не открыт СПАМ — строки нет. */
+    private void buildTabs(boolean on, java.util.Map<String, int[]> cnt) {
+        tabs.removeAllViews();
+        List<String> show = new ArrayList<>();
+        if (on) for (String f : Folders.TABS) if (Folders.MAIN.equals(f) || cnt.containsKey(f)) show.add(f);
+        if (Folders.SPAM.equals(box)) {
+            if (!show.contains(Folders.MAIN)) show.add(0, Folders.MAIN);
+            show.add(Folders.SPAM);
+        }
+        tabScroll.setVisibility(show.size() > 1 ? View.VISIBLE : View.GONE);
+        for (final String f : show) {
+            int[] n = cnt.get(f);
+            String label = Folders.name(f) + (n != null && n[1] > 0 && !Folders.SPAM.equals(f) ? " " + n[1] : "");
+            boolean sel = f.equals(box);
+            TextView t = Zx.text(this, label, 8, sel ? Zx.BLACK : Zx.B_WHITE);
+            t.setBackgroundColor(sel ? Zx.B_YELLOW : Folders.SPAM.equals(f) ? Zx.RED : Zx.BLUE);
+            int ph = Zx.dp(this, 10), pv = Zx.dp(this, 7);
+            t.setPadding(ph, pv, ph, pv);
+            t.setOnClickListener(v -> {
+                if (f.equals(box)) return;
+                box = f;
+                Snd.ui(this, Snd.KEY);
+                refresh();
+            });
+            LinearLayout.LayoutParams l = Zx.lp(-2, -2, 0);
+            if (tabs.getChildCount() > 0) l.leftMargin = Zx.dp(this, 4);
+            tabs.addView(t, l);
+            if (sel) tabScroll.post(() -> tabScroll.smoothScrollTo(Math.max(0, t.getLeft() - Zx.dp(this, 24)), 0)); // выбранная — в зоне видимости
+        }
     }
 
     private void openChat(String k) {
@@ -223,6 +291,14 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int rc, String[] p, int[] r) {
+        if (rc == REQ_BOOK) {
+            if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) phonebookNow();
+            else {
+                Zx.prefs(this).edit().putBoolean("phonebook", false).apply();
+                Toast.makeText(this, "Без доступа к контактам имена не подставляются", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (rc == 8) {
             if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) SimDialog.show(this, null);
             return;
@@ -312,15 +388,77 @@ public class MainActivity extends Activity {
     private void chatMenu(final Db.Chat ch) {
         new ZxDialog(this)
                 .setTitle(ch.title())
-                .setItems(new String[]{"ПЕРЕИМЕНОВАТЬ", "КАРТИНКА", "УДАЛИТЬ ЧАТ"}, (d, w) -> {
+                .setItems(new String[]{"ПЕРЕИМЕНОВАТЬ", "КАРТИНКА", "ПАПКА: " + Folders.name(Folders.of(ch)) + (ch.folder == null ? " (АВТО)" : ""),
+                        Folders.SPAM.equals(ch.folder) ? "УБРАТЬ ИЗ СПАМА" : "В СПАМ", "УДАЛИТЬ ЧАТ"}, (d, w) -> {
                     if (w == 0) rename(ch);
                     else if (w == 1) Avatar.menu(this, ch.k, ch.title(), this::refresh);
+                    else if (w == 2) folderDialog(ch);
+                    else if (w == 3) toggleSpam(ch);
                     else new ZxDialog(this).setMessage("Удалить переписку с " + ch.title() + "?")
                             .setPositiveButton("УДАЛИТЬ", (d2, w2) -> {
                                 Db.get(this).deleteChat(ch.k);
                                 refresh();
                             }).setNegativeButton("НЕТ", null).show();
                 }).show();
+    }
+
+    /** Ручной выбор папки; «АВТОМАТИЧЕСКИ» — снова по отправителю и тексту. */
+    private void folderDialog(final Db.Chat ch) {
+        String[] items = new String[Folders.TABS.length + 1];
+        items[0] = "АВТОМАТИЧЕСКИ" + (ch.auto != null ? " (" + Folders.name(ch.auto) + ")" : " (ОБЩИЕ)");
+        for (int i = 0; i < Folders.TABS.length; i++) items[i + 1] = Folders.name(Folders.TABS[i]);
+        int sel = 0;
+        for (int i = 0; i < Folders.TABS.length; i++) if (Folders.TABS[i].equals(ch.folder)) sel = i + 1;
+        new ZxDialog(this).setTitle("ПАПКА: " + ch.title()).setSingleChoiceItems(items, sel, (d, w) -> {
+            d.dismiss();
+            Db.get(this).setFolder(ch.k, w == 0 ? null : Folders.TABS[w - 1]);
+            if (w > 0 && !Folders.on(this)) Zx.prefs(this).edit().putBoolean("folders", true).apply();
+            refresh();
+        }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    private void toggleSpam(final Db.Chat ch) {
+        if (Folders.SPAM.equals(ch.folder)) {
+            Db.get(this).setFolder(ch.k, null);
+            Toast.makeText(this, ch.title() + " — снова в обычных сообщениях", Toast.LENGTH_SHORT).show();
+            refresh();
+            return;
+        }
+        int days = Folders.spamDays(this);
+        new ZxDialog(this).setTitle("В СПАМ: " + ch.title())
+                .setMessage("Сообщения от этого номера будут приходить молча — без уведомлений и звука — и лежать в МЕНЮ › СПАМ.\n\n"
+                        + (days == 0 ? "Сейчас настроено: удалять сразу — новые сообщения сохраняться не будут."
+                        : days < 0 ? "Хранятся, пока не удалите сами." : "Удаляются сами через " + Folders.daysName(Folders.SPAM_DAYS, Folders.SPAM_NAMES, days).toLowerCase() + ".")
+                        + "\n\nСрок — МЕНЮ › НАСТРОЙКИ › СПАМ.")
+                .setPositiveButton("В СПАМ", (d, w) -> {
+                    Db.get(this).setFolder(ch.k, Folders.SPAM);
+                    Notifier.cancel(this, ch.k);
+                    refresh();
+                }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    /** МЕНЮ › СПАМ: список СПАМА на главном экране (вкладка СПАМ). */
+    private void openSpam() {
+        box = Folders.SPAM;
+        refresh();
+        if (chats.isEmpty()) Toast.makeText(this, "В спаме пусто. Номер в спам — долгое нажатие на чат › В СПАМ", Toast.LENGTH_LONG).show();
+    }
+
+    /** НАЗАД из папки или СПАМА — сначала в ОБЩИЕ, а уже потом выход. */
+    @Override
+    public void onBackPressed() {
+        if (!Folders.MAIN.equals(box)) {
+            box = Folders.MAIN;
+            refresh();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private int spamCount() {
+        int n = 0;
+        for (Db.Chat ch : Db.get(this).chats()) if (Folders.SPAM.equals(ch.folder)) n++;
+        return n;
     }
 
     private void rename(final Db.Chat ch) {
@@ -359,6 +497,7 @@ public class MainActivity extends Activity {
                 "ТЕМА: " + Zx.THEME_NAMES[Zx.theme(this)] + SUB,
                 "ЗВУК" + SUB,
                 "НАСТРОЙКИ" + SUB,
+                "СПАМ (" + spamCount() + ")",
                 "ПОМОЩЬ" + SUB,
                 "♥ ПОДДЕРЖАТЬ АВТОРА"};
         submenu("ZX-SMS v" + Updater.myVersionName(this), items, (d, w) -> {
@@ -367,8 +506,9 @@ public class MainActivity extends Activity {
                 case 1: menuTheme(); break;
                 case 2: menuSound(); break;
                 case 3: menuSettings(); break;
-                case 4: menuHelp(); break;
-                case 5: donate(); break;
+                case 4: openSpam(); break;
+                case 5: menuHelp(); break;
+                case 6: donate(); break;
             }
         }, null);
     }
@@ -500,7 +640,11 @@ public class MainActivity extends Activity {
                 "ТОЛЬКО ЭТА SIM: " + onOff(Sender.onlySim(this)),
                 "ШРИФТ СООБЩЕНИЙ: " + (Zx.modern(this) ? "ОБЫЧНЫЙ (ТЕМА)" : px ? "ZX (ПИКСЕЛЬ)" : "ОБЫЧНЫЙ"),
                 "ОТЧЁТ О ПРОЧТЕНИИ: " + onOff(ChatActivity.readReceipts(this)),
-                "ПАУЗА МЕЖДУ SMS: " + pauseName(Sender.pauseSetting(this))};
+                "ПАУЗА МЕЖДУ SMS: " + pauseName(Sender.pauseSetting(this)),
+                "ИМЕНА ИЗ ТЕЛЕФОННОЙ КНИГИ: " + onOff(Phonebook.active(this)),
+                "ПАПКИ SMS (БАНКИ, ГОС, АКЦИИ...): " + onOff(Folders.on(this)),
+                "ХРАНЕНИЕ SMS: " + (Folders.keepDays(this) == 0 ? "ВСЁ" : Folders.daysName(Folders.KEEP_DAYS, Folders.KEEP_NAMES, Folders.keepDays(this))) + SUB,
+                "СПАМ: " + Folders.daysName(Folders.SPAM_DAYS, Folders.SPAM_NAMES, Folders.spamDays(this)) + SUB};
         submenu("НАСТРОЙКИ", items, (d, w) -> {
             switch (w) {
                 case 0: myName(); return;
@@ -536,9 +680,92 @@ public class MainActivity extends Activity {
                 case 7:
                     pauseDialog();
                     return;
+                case 8:
+                    phonebookToggle();
+                    return;
+                case 9: {
+                    boolean on = !Folders.on(this);
+                    Zx.prefs(this).edit().putBoolean("folders", on).apply();
+                    Toast.makeText(this, on ? "Обычные SMS раскладываются по папкам: БАНКИ, ГОС, АКЦИИ, СЕРВИСЫ. Знакомые — в ОБЩИХ"
+                            : "Все чаты в одном списке", Toast.LENGTH_LONG).show();
+                    refresh();
+                    break;
+                }
+                case 10: keepDialog(); return;
+                case 11: spamDialog(); return;
             }
             menuSettings();
         }, this::menu);
+    }
+
+    /** Имена из телефонной книги: включение спрашивает разрешение «Контакты». */
+    private void phonebookToggle() {
+        if (Phonebook.active(this)) {
+            Zx.prefs(this).edit().putBoolean("phonebook", false).apply();
+            Toast.makeText(this, "Имена из телефонной книги больше не подставляются (уже записанные остаются)", Toast.LENGTH_LONG).show();
+            menuSettings();
+            return;
+        }
+        new ZxDialog(this).setTitle("ИМЕНА ИЗ ТЕЛЕФОННОЙ КНИГИ")
+                .setMessage("ZX-SMS будет брать имена из книги телефона:\n\n"
+                        + "• у чатов без имени появится имя, как в книге телефона;\n"
+                        + "• собеседники с ZX-SMS сами попадут в КНИГУ ZX-SMS под этим именем;\n"
+                        + "• знакомые всегда остаются в папке ОБЩИЕ.\n\n"
+                        + "Книга только читается и никуда не отправляется. Ваши переименования не меняются.")
+                .setPositiveButton("ВКЛЮЧИТЬ", (d, w) -> {
+                    Zx.prefs(this).edit().putBoolean("phonebook", true).remove("pbSyncAt").apply();
+                    if (Phonebook.allowed(this)) phonebookNow();
+                    else requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_BOOK);
+                }).setNegativeButton("ОТМЕНА", (d, w) -> menuSettings()).show();
+    }
+
+    private void phonebookNow() {
+        Zx.prefs(this).edit().remove("pbSyncAt").apply();
+        Phonebook.syncSoon(this, this::refresh);
+        Toast.makeText(this, "Имена из телефонной книги подставлены", Toast.LENGTH_SHORT).show();
+    }
+
+    /** ХРАНЕНИЕ SMS: срок и что чистить. По умолчанию выключено. */
+    private void keepDialog() {
+        int cur = 0;
+        for (int i = 0; i < Folders.KEEP_DAYS.length; i++) if (Folders.KEEP_DAYS[i] == Folders.keepDays(this)) cur = i;
+        new ZxDialog(this).setTitle("ХРАНИТЬ SMS").setSingleChoiceItems(Folders.KEEP_NAMES, cur, (d, w) -> {
+            d.dismiss();
+            final int days = Folders.KEEP_DAYS[w];
+            if (days == 0) {
+                Zx.prefs(this).edit().putInt("keepDays", 0).apply();
+                Toast.makeText(this, "Очистка выключена — все SMS хранятся", Toast.LENGTH_SHORT).show();
+                menuSettings();
+                return;
+            }
+            new ZxDialog(this).setTitle("ЧТО ЧИСТИТЬ? (" + Folders.KEEP_NAMES[w] + ")")
+                    .setItems(new String[]{"ТОЛЬКО РАССЫЛКИ: БАНКИ, ГОС, АКЦИИ, СЕРВИСЫ", "ВСЁ, ВКЛЮЧАЯ ЛИЧНЫЕ ПЕРЕПИСКИ (ОБЩИЕ)"}, (d2, w2) ->
+                            new ZxDialog(this).setTitle("ВКЛЮЧИТЬ ОЧИСТКУ?")
+                                    .setMessage("SMS старше «" + Folders.KEEP_NAMES[w].toLowerCase() + "» будут удаляться из ZX-SMS "
+                                            + (w2 == 0 ? "в папках БАНКИ, ГОС, АКЦИИ и СЕРВИСЫ. Личные переписки не трогаются." : "во всех папках, включая личные переписки.")
+                                            + "\n\nУдалённое не вернуть. Неотправленные и отложенные сообщения не удаляются. Сообщения автора не удаляются."
+                                            + "\nВ общей памяти SMS Android копии остаются (их видно в другом SMS-приложении).")
+                                    .setPositiveButton("ВКЛЮЧИТЬ", (d3, w3) -> {
+                                        Zx.prefs(this).edit().putInt("keepDays", days).putBoolean("keepMain", w2 == 1).apply();
+                                        Folders.cleanup(this, true);
+                                        refresh();
+                                        Toast.makeText(this, "Очистка включена", Toast.LENGTH_SHORT).show();
+                                    }).setNegativeButton("ОТМЕНА", null).show()).show();
+        }).setNegativeButton("< НАЗАД", (d, w) -> menuSettings()).show();
+    }
+
+    /** СПАМ: сколько хранить. По умолчанию 3 месяца. */
+    private void spamDialog() {
+        int cur = 3;
+        for (int i = 0; i < Folders.SPAM_DAYS.length; i++) if (Folders.SPAM_DAYS[i] == Folders.spamDays(this)) cur = i;
+        new ZxDialog(this).setTitle("СКОЛЬКО ХРАНИТЬ СПАМ").setSingleChoiceItems(Folders.SPAM_NAMES, cur, (d, w) -> {
+            d.dismiss();
+            Zx.prefs(this).edit().putInt("spamDays", Folders.SPAM_DAYS[w]).apply();
+            Folders.cleanup(this, true);
+            refresh();
+            Toast.makeText(this, w == 0 ? "Сообщения от номеров в спаме не сохраняются" : "Спам: " + Folders.SPAM_NAMES[w].toLowerCase(), Toast.LENGTH_SHORT).show();
+            menuSettings();
+        }).setNegativeButton("< НАЗАД", (d, w) -> menuSettings()).show();
     }
 
     /** ПОМОЩЬ. */

@@ -43,7 +43,9 @@ public final class Db extends SQLiteOpenHelper {
         // сколько раз дослано, возможности собеседника, время отложенной отправки
         for (String alter : new String[]{"msgs ADD COLUMN err TEXT", "msgs ADD COLUMN mid INTEGER DEFAULT -1",
                 "msgs ADD COLUMN ack INTEGER DEFAULT 0", "msgs ADD COLUMN resend INTEGER DEFAULT 0",
-                "contacts ADD COLUMN caps INTEGER DEFAULT 0", "outbox ADD COLUMN not_before INTEGER DEFAULT 0"}) {
+                "contacts ADD COLUMN caps INTEGER DEFAULT 0", "outbox ADD COLUMN not_before INTEGER DEFAULT 0",
+                // 3.13: папка, выбранная вручную, и автоматическая (для обычных SMS)
+                "chats ADD COLUMN folder TEXT", "chats ADD COLUMN auto TEXT"}) {
             try {
                 db.execSQL("ALTER TABLE " + alter);
             } catch (Exception ignored) {
@@ -68,7 +70,7 @@ public final class Db extends SQLiteOpenHelper {
 
     // ---------------- модели ----------------
     public static final class Chat {
-        public String k, phone, name, lastText;
+        public String k, phone, name, lastText, folder, auto;
         public long lastTs;
         public int unread;
 
@@ -152,7 +154,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public synchronized Chat chat(String k) {
-        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,last_ts,last_text,unread FROM chats WHERE k=?", new String[]{k});
+        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,last_ts,last_text,unread,folder,auto FROM chats WHERE k=?", new String[]{k});
         Chat ch = c.moveToFirst() ? readChat(c) : null;
         c.close();
         return ch;
@@ -160,7 +162,7 @@ public final class Db extends SQLiteOpenHelper {
 
     public synchronized List<Chat> chats() {
         List<Chat> list = new ArrayList<>();
-        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,last_ts,last_text,unread FROM chats ORDER BY last_ts DESC", null);
+        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone,name,last_ts,last_text,unread,folder,auto FROM chats ORDER BY last_ts DESC", null);
         while (c.moveToNext()) list.add(readChat(c));
         c.close();
         return list;
@@ -174,7 +176,89 @@ public final class Db extends SQLiteOpenHelper {
         ch.lastTs = c.getLong(3);
         ch.lastText = c.getString(4);
         ch.unread = c.getInt(5);
+        ch.folder = c.getString(6);
+        ch.auto = c.getString(7);
         return ch;
+    }
+
+    // ---------------- папки, имена, хранение ----------------
+
+    /** Ручная папка (null — снова автоматически). */
+    public synchronized void setFolder(String k, String folder) {
+        ContentValues v = new ContentValues();
+        v.put("folder", folder);
+        getWritableDatabase().update("chats", v, "k=?", new String[]{k});
+    }
+
+    public synchronized void setAuto(String k, String auto) {
+        ContentValues v = new ContentValues();
+        v.put("auto", auto);
+        getWritableDatabase().update("chats", v, "k=?", new String[]{k});
+    }
+
+    /** Знакомый: автор, есть в книге ZX-SMS, есть имя (своё или из телефонной книги) или ему писали сами. */
+    public synchronized boolean known(String k) {
+        if (Zx.isAuthor(k)) return true;
+        SQLiteDatabase db = getReadableDatabase();
+        Cursor c = db.rawQuery("SELECT (SELECT COUNT(*) FROM contacts WHERE k=?) + (SELECT COUNT(*) FROM msgs WHERE k=? AND out=1)"
+                + " + (SELECT COUNT(*) FROM chats WHERE k=? AND name IS NOT NULL AND name<>'' AND name<>phone)", new String[]{k, k, k});
+        boolean r = c.moveToFirst() && c.getInt(0) > 0;
+        c.close();
+        return r;
+    }
+
+    /** Имя из телефонной книги — только туда, где имени ещё нет (своё переименование не трогаем). true — записали. */
+    public synchronized boolean setNameIfEmpty(String k, String name) {
+        if (name == null || name.isEmpty()) return false;
+        ContentValues v = new ContentValues();
+        v.put("name", name);
+        String w = "k=? AND (name IS NULL OR name='' OR name=phone)";
+        int n = getWritableDatabase().update("chats", v, w, new String[]{k});
+        n += getWritableDatabase().update("contacts", v, w, new String[]{k});
+        return n > 0;
+    }
+
+    /** Ключ и номер всех чатов и контактов — для сверки с телефонной книгой. */
+    public synchronized List<String[]> allNumbers() {
+        List<String[]> list = new ArrayList<>();
+        Cursor c = getReadableDatabase().rawQuery("SELECT k,phone FROM chats UNION SELECT k,phone FROM contacts", null);
+        while (c.moveToNext()) list.add(new String[]{c.getString(0), c.getString(1)});
+        c.close();
+        return list;
+    }
+
+    /** Собеседники с ZX-SMS (присылали кадры), которых ещё нет в книге — для автодобавления. */
+    public synchronized boolean isZx(String k) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT zx FROM contacts WHERE k=?", new String[]{k});
+        boolean r = c.moveToFirst() && c.getInt(0) == 1;
+        c.close();
+        return r;
+    }
+
+    private static final String BOX = "COALESCE(folder, auto, 'main')";
+
+    /**
+     * Удалить сообщения старше cut в чатах из папок boxes. Не трогает автора и неотправленные/отложенные исходящие.
+     * Пустые чаты удаляются (кроме тех, что в книге, и СПАМА — чтобы номер остался в спаме).
+     */
+    public synchronized int deleteOlder(long cut, String[] boxes) {
+        if (boxes.length == 0) return 0;
+        StringBuilder in = new StringBuilder();
+        for (int i = 0; i < boxes.length; i++) in.append(i == 0 ? "?" : ",?");
+        SQLiteDatabase db = getWritableDatabase();
+        String[] args = new String[boxes.length + 1];
+        args[0] = String.valueOf(cut);
+        System.arraycopy(boxes, 0, args, 1, boxes.length);
+        int n = db.delete("msgs", "ts<? AND NOT (out=1 AND status=" + ST_SENDING + ") AND k IN (SELECT k FROM chats WHERE "
+                + BOX + " IN (" + in + ") AND k<>'" + Zx.keyOf(Zx.AUTHOR_PHONE) + "')", args);
+        if (n > 0) {
+            db.execSQL("DELETE FROM chats WHERE " + BOX + " IN (" + in + ") AND " + BOX + "<>'spam'"
+                    + " AND k NOT IN (SELECT DISTINCT k FROM msgs) AND k NOT IN (SELECT k FROM contacts)", boxes);
+            db.execSQL("UPDATE chats SET last_text='', unread=0 WHERE k NOT IN (SELECT DISTINCT k FROM msgs)");
+            db.execSQL("UPDATE chats SET unread=(SELECT COUNT(*) FROM msgs m WHERE m.k=chats.k AND m.out=0 AND m.status=" + ST_IN + ")"
+                    + " WHERE unread > (SELECT COUNT(*) FROM msgs m WHERE m.k=chats.k AND m.out=0)");
+        }
+        return n;
     }
 
     public synchronized void clearUnread(String k) {
@@ -212,6 +296,7 @@ public final class Db extends SQLiteOpenHelper {
                 : kind == KIND_VOICE ? "[ГОЛОС] " + text : kind == KIND_BEACON ? "[ВИЗИТКА] " + text : kind == KIND_SMS ? "SMS: " + text : text;
         db.execSQL("UPDATE chats SET last_ts=?, last_text=?, unread=unread+? WHERE k=?",
                 new Object[]{ts, (out ? "> " : "") + preview, out ? 0 : 1, k});
+        if (out) db.execSQL("UPDATE chats SET auto=NULL WHERE k=?", new Object[]{k}); // написали сами — знакомый, в ОБЩИЕ
         return id;
     }
 
@@ -515,6 +600,7 @@ public final class Db extends SQLiteOpenHelper {
         v.put("phone", phone);
         v.put("name", name);
         getWritableDatabase().insertWithOnConflict("contacts", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+        getWritableDatabase().execSQL("UPDATE chats SET auto=NULL WHERE k=?", new Object[]{k}); // в книге — в ОБЩИЕ
         ContentValues u = new ContentValues();
         u.put("name", name);
         if (name != null && !name.isEmpty()) getWritableDatabase().update("contacts", u, "k=?", new String[]{k});

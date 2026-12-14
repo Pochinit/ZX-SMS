@@ -268,7 +268,8 @@ public final class Avatar {
                 int bg = cols[Math.abs((k == null ? 0 : k.hashCode()) % cols.length)];
                 p.setColor(bg);
                 cv.drawRect(r, p);
-                String s = title == null || title.trim().isEmpty() ? "?" : title.trim().substring(0, 1).toUpperCase();
+                String tt = title == null ? "" : title.trim();
+                String s = tt.isEmpty() ? "?" : tt.matches("\\+?[\\d\\s()-]{7,}") ? "#" : tt.substring(0, 1).toUpperCase(); // номер без имени — «#»
                 tp.setColor(Zx.lum(bg) > 0.55f ? Zx.BLACK : Zx.B_WHITE);
                 tp.setTypeface(modern ? android.graphics.Typeface.DEFAULT_BOLD : Zx.font(c));
                 tp.setTextSize(h * (modern ? 0.5f : 0.42f));

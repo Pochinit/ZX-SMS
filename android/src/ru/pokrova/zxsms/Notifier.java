@@ -46,6 +46,7 @@ public final class Notifier {
 
     /** Показать уведомление о входящем сообщении m в чате k. */
     public static void message(Context c, String k, String title, Db.Msg m) {
+        if (Folders.isSpam(c, k)) return; // СПАМ хранится молча: без уведомления и звука
         if (k.equals(ChatActivity.openChat)) { // чат открыт — сообщение и так на экране, хватит короткого звука
             Snd.ui(c, Snd.RECV);
             return;
