@@ -1,171 +1,254 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="zx">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ZX-SMS — скачать | покрова.рф</title>
-<meta name="description" content="ZX-SMS — чат через SMS без интернета: до 360 русских букв в одной SMS и картинки. Для Android, iPhone и Symbian. Приложение создал GeX, г. Севастополь, 2026">
+<title>ZX-SMS — чат через SMS без интернета | покрова.рф</title>
+<meta name="description" content="ZX-SMS — чат через SMS без интернета: до 360 русских букв в одной SMS, картинки, голос, формулы, компас к точке. Android, iPhone и Symbian. Автор — GeX, Севастополь.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="app/icon-192.png">
 <link rel="apple-touch-icon" href="app/icon-180.png">
 <meta property="og:title" content="ZX-SMS — чат через SMS без интернета">
-<meta property="og:description" content="До 360 русских букв и картинки в одной SMS. Android и iPhone.">
+<meta property="og:description" content="До 360 русских букв, картинки и голос в обычных SMS. Android, iPhone, Symbian.">
 <meta property="og:image" content="app/icon-512.png">
+<script>
+// тема — до отрисовки, чтобы не мигало
+try { var t = localStorage.getItem('zxsms-theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
 <style>
 @font-face { font-family: ZX; src: url('app/zx.ttf') format('truetype'); font-display: swap; }
+/* палитра темы: как в приложении (ZX, ЖК, PIPBOY, MODERN, TELEGRAM) */
+:root, [data-theme=zx] { --border:#0000D7; --paper:#000; --ink:#D7D7D7; --head:#fff; --accent:#FFFF00; --accent2:#00D7D7; --ok:#00FF00;
+  --b1:#00D700; --b1t:#000; --b2:#00D7D7; --b2t:#000; --b3:#D7D700; --b3t:#000; --b4:#D700D7; --b4t:#fff; --tile:#0000D7; --tilet:#fff;
+  --shadow:5px 5px 0 #000040; --font:ZX, monospace; --fs:10px; --radius:0; --rainbow:linear-gradient(115deg,transparent 0 52%,#FF0000 52% 64%,#FFFF00 64% 76%,#00FF00 76% 88%,#00FFFF 88% 100%); }
+[data-theme=lcd] { --border:#9AA678; --paper:#D4DCAC; --ink:#26301A; --head:#0C1406; --accent:#0C1406; --accent2:#3C4A26; --ok:#0C1406;
+  --b1:#0C1406; --b1t:#D4DCAC; --b2:#3C4A26; --b2t:#D4DCAC; --b3:#56643A; --b3t:#D4DCAC; --b4:#26301A; --b4t:#D4DCAC; --tile:#BCC694; --tilet:#0C1406;
+  --shadow:4px 4px 0 rgba(12,20,6,.25); --rainbow:repeating-linear-gradient(115deg,transparent 0 52%,#3C4A26 52% 60%,transparent 60% 64%,#56643A 64% 72%,transparent 72% 76%,#26301A 76% 84%); }
+[data-theme=pip] { --border:#0B2A14; --paper:#000; --ink:#3FD06A; --head:#5CFF8A; --accent:#5CFF8A; --accent2:#2FA04F; --ok:#5CFF8A;
+  --b1:#5CFF8A; --b1t:#000; --b2:#2FA04F; --b2t:#000; --b3:#1F7A3A; --b3t:#C8FFD8; --b4:#0F4D22; --b4t:#C8FFD8; --tile:#06200E; --tilet:#5CFF8A;
+  --shadow:0 0 12px rgba(92,255,138,.25); --rainbow:linear-gradient(115deg,transparent 0 52%,#5CFF8A 52% 64%,#2FA04F 64% 76%,#1F7A3A 76% 88%,#0F4D22 88% 100%); }
+[data-theme=mod] { --border:#0E1420; --paper:#161D2B; --ink:#C9D3E3; --head:#fff; --accent:#FFC94A; --accent2:#5EC8F2; --ok:#4BD37B;
+  --b1:#22C55E; --b1t:#fff; --b2:#38BDF8; --b2t:#0E1420; --b3:#F5C542; --b3t:#0E1420; --b4:#A855F7; --b4t:#fff; --tile:#1F2940; --tilet:#fff;
+  --shadow:0 6px 20px rgba(0,0,0,.35); --font:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; --fs:14px; --radius:14px; --rainbow:none; }
+[data-theme=tg] { --border:#0E1621; --paper:#17212B; --ink:#C5D0DB; --head:#F1F4F7; --accent:#64B5EF; --accent2:#8FA6BC; --ok:#5FD08B;
+  --b1:#3A8E5C; --b1t:#fff; --b2:#2B5278; --b2t:#fff; --b3:#E8A24A; --b3t:#17212B; --b4:#7B6BD6; --b4t:#fff; --tile:#202B36; --tilet:#F1F4F7;
+  --shadow:0 4px 14px rgba(0,0,0,.3); --font:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif; --fs:14px; --radius:12px; --rainbow:none; }
+
 * { box-sizing: border-box; }
-html { background: #0000D7; }
-body { margin: 0 auto; max-width: 760px; padding: calc(10px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom));
-  font-family: ZX, monospace; color: #fff; }
-.paper { background: #000; padding: 18px 16px; margin-bottom: 10px; box-shadow: 6px 6px 0 #000040; }
-.hdr { display: flex; align-items: center; gap: 12px; }
-.hdr img { width: 64px; height: 64px; image-rendering: pixelated; }
-.hdr h1 { font-size: 22px; margin: 0; font-weight: normal; }
-.hdr .sub { font-size: 9px; color: #00D7D7; margin-top: 8px; line-height: 1.6; }
-.rainbow { height: 14px; margin: 16px -16px 0; background: linear-gradient(115deg, #000 0 52%, #FF0000 52% 64%, #FFFF00 64% 76%, #00FF00 76% 88%, #00FFFF 88% 100%); }
-h2 { font-size: 13px; font-weight: normal; margin: 0 0 14px; }
-p, li { font-size: 10px; line-height: 1.9; color: #D7D7D7; }
-ol { padding-left: 22px; margin: 8px 0 0; }
-.big { font-size: 28px; color: #FFFF00; }
-.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.fact { background: #0000D7; padding: 12px; font-size: 9px; line-height: 1.7; }
-.fact b { display: block; font-size: 16px; font-weight: normal; color: #FFFF00; margin-bottom: 6px; }
-.btn { display: block; text-align: center; font-family: ZX, monospace; font-size: 14px; text-decoration: none; padding: 20px 14px; border-radius: 3px;
-  box-shadow: 5px 5px 0 #404040; margin: 14px 0 6px; line-height: 1.4; }
+html { background: var(--border); }
+body { margin: 0 auto; max-width: 720px; padding: calc(8px + env(safe-area-inset-top)) 8px calc(12px + env(safe-area-inset-bottom));
+  font-family: var(--font); font-size: var(--fs); color: var(--ink); line-height: 1.7; }
+[data-theme=pip] body { text-shadow: 0 0 6px rgba(92,255,138,.45); }
+[data-theme=pip] body::after { content:''; position:fixed; inset:0; pointer-events:none; background:repeating-linear-gradient(0deg,rgba(0,0,0,.25) 0 1px,transparent 1px 3px); }
+a { color: var(--accent2); }
+.paper { background: var(--paper); padding: 14px; margin-bottom: 8px; box-shadow: var(--shadow); border-radius: var(--radius); }
+.hdr { display: flex; align-items: center; gap: 10px; }
+.hdr img { width: 48px; height: 48px; image-rendering: pixelated; border-radius: var(--radius); }
+.hdr h1 { font-size: 1.8em; margin: 0; font-weight: normal; color: var(--head); line-height: 1.1; }
+[data-theme=mod] .hdr h1, [data-theme=tg] .hdr h1 { font-weight: 700; font-size: 1.6em; }
+[data-theme=lcd] .hdr img { filter: grayscale(1) sepia(.5) hue-rotate(35deg) contrast(.85) brightness(.9); }
+[data-theme=pip] .hdr img { filter: grayscale(1) sepia(1) hue-rotate(75deg) saturate(4) brightness(.95); }
+.hdr .sub { font-size: .85em; color: var(--accent2); }
+.rainbow { height: 10px; margin: 12px -14px 0; background: var(--rainbow); }
+[data-theme=mod] .rainbow, [data-theme=tg] .rainbow { display: none; }
+.themes { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.themes button { font-family: inherit; font-size: .75em; padding: 6px 7px; border: 0; cursor: pointer; background: var(--tile); color: var(--tilet); border-radius: var(--radius); }
+.themes button.on { background: var(--accent); color: var(--paper); }
+.stats { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.stats span { background: var(--tile); color: var(--tilet); padding: 4px 8px; font-size: .85em; border-radius: var(--radius); }
+.stats b { color: var(--accent); font-weight: normal; }
+h2 { font-size: 1.2em; font-weight: normal; margin: 0 0 8px; color: var(--head); }
+[data-theme=mod] h2, [data-theme=tg] h2 { font-weight: 700; }
+p { margin: 6px 0; }
+.big { font-size: 1.8em; color: var(--accent); }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.fact { background: var(--tile); color: var(--tilet); padding: 8px; font-size: .85em; line-height: 1.5; border-radius: var(--radius); }
+.fact b { display: block; font-size: 1.4em; font-weight: normal; color: var(--accent); }
+.shots { display: flex; gap: 6px; overflow-x: auto; scroll-snap-type: x mandatory; margin-top: 4px; padding-bottom: 4px; }
+.shots img { height: 340px; width: auto; flex: none; scroll-snap-align: start; border-radius: var(--radius); background: var(--tile); }
+.tabs { display: flex; gap: 4px; }
+.tabs button { flex: 1; font-family: inherit; font-size: .95em; padding: 10px 4px; border: 0; cursor: pointer; background: var(--tile); color: var(--tilet); border-radius: var(--radius) var(--radius) 0 0; }
+.tabs button.on { background: var(--accent); color: var(--paper); }
+.pane { display: none; padding-top: 10px; }
+.pane.on { display: block; }
+.ver { color: var(--ok); font-size: .9em; }
+.btn { display: block; text-align: center; font-family: inherit; font-size: 1.25em; text-decoration: none; padding: 14px; margin: 10px 0 6px;
+  box-shadow: var(--shadow); border-radius: var(--radius); }
 .btn:active { filter: invert(1); transform: translate(2px, 2px); }
-.b-green { background: #00D700; color: #000; } .b-cyan { background: #00D7D7; color: #000; } .b-white { background: #D7D7D7; color: #000; } .b-mag { background: #D700D7; color: #fff; } .b-yellow { background: #D7D700; color: #000; }
-.card { border: 4px solid #0000D7; }
-.card.mine { border-color: #FFFF00; }
-.tag { display: none; background: #FFFF00; color: #000; font-size: 8px; padding: 4px 6px; margin-left: 8px; vertical-align: middle; }
-.card.mine .tag { display: inline-block; }
-.ver { font-size: 9px; color: #00FF00; line-height: 1.7; }
-.qr { display: flex; gap: 16px; align-items: center; }
-.qr .code { width: 150px; flex: none; background: #fff; padding: 6px; }
-.note { font-size: 9px; line-height: 1.8; color: #FFFF00; }
-.hash { font-family: monospace; font-size: 13px; letter-spacing: 1px; white-space: pre-line; margin: 6px 0 14px; }
-footer { text-align: center; font-size: 9px; line-height: 2; color: #fff; padding: 10px; }
-footer .report { background: #D7D7D7; color: #000; display: inline-block; padding: 4px 10px; margin-top: 6px; }
-@media (max-width: 480px) { .facts { grid-template-columns: 1fr; } .qr { flex-direction: column; align-items: flex-start; } }
+.b1 { background: var(--b1); color: var(--b1t); } .b2 { background: var(--b2); color: var(--b2t); } .b3 { background: var(--b3); color: var(--b3t); } .b4 { background: var(--b4); color: var(--b4t); }
+ol { padding-left: 20px; margin: 6px 0 0; }
+li { margin: 2px 0; }
+.note { font-size: .85em; color: var(--accent); }
+details { background: var(--paper); margin-bottom: 8px; box-shadow: var(--shadow); border-radius: var(--radius); }
+summary { cursor: pointer; padding: 12px 14px; color: var(--head); list-style: none; }
+summary::before { content: '+ '; color: var(--accent); }
+details[open] summary::before { content: '− '; }
+details > div { padding: 0 14px 14px; }
+.hash { font-family: monospace; font-size: 13px; letter-spacing: 1px; color: var(--ok); word-break: break-all; }
+.qr { display: flex; gap: 12px; align-items: center; }
+.qr .code { width: 120px; flex: none; background: #fff; padding: 5px; border-radius: var(--radius); }
+footer { text-align: center; font-size: .8em; line-height: 1.9; color: var(--head); padding: 8px; }
+[data-theme=lcd] footer { color: #0C1406; }
+@media (max-width: 520px) { .facts { grid-template-columns: 1fr 1fr; } .shots img { height: 300px; } .hdr { flex-wrap: wrap; } .themes { width: 100%; justify-content: flex-start; margin-left: 0; } }
 </style>
 </head>
 <body>
 
 <div class="paper">
   <div class="hdr">
-    <img src="app/icon-192.png" alt="ZX-SMS">
-    <div><h1>ZX-SMS</h1><div class="sub">ЧАТ ЧЕРЕЗ SMS БЕЗ ИНТЕРНЕТА<br>ДЛЯ ANDROID И IPHONE</div></div>
+    <img src="app/icon-192.png" alt="">
+    <div><h1>ZX-SMS</h1><div class="sub">ЧАТ ЧЕРЕЗ SMS БЕЗ ИНТЕРНЕТА</div></div>
+    <div class="themes" id="themes">
+      <button data-t="zx">ZX</button><button data-t="lcd">ЖК</button><button data-t="pip">PIPBOY</button><button data-t="mod">MODERN</button><button data-t="tg">TELEGRAM</button>
+    </div>
+  </div>
+  <div class="stats" id="stats" hidden>
+    <span>ПОСЕТИТЕЛЕЙ <b id="sVis">—</b></span><span>СКАЧАЛИ ANDROID <b id="sApk">—</b></span><span>SYMBIAN <b id="sJar">—</b></span>
   </div>
   <div class="rainbow"></div>
 </div>
 
 <div class="paper">
-  <h2>ЗАЧЕМ ЭТО НУЖНО</h2>
-  <p>Нет интернета, но есть сотовая связь? ZX-SMS пересылает сообщения и даже картинки обычными SMS — но сжатыми.
-  В обычную SMS влезает всего 70 русских букв, а в ZX-SMS — до <span class="big">360</span>.</p>
+  <p>Нет интернета, но ловит сотовая связь? ZX-SMS сжимает сообщения: вместо 70 русских букв в одну SMS влезает до <span class="big">360</span>.</p>
   <div class="facts">
-    <div class="fact"><b>×4–5</b>больше текста в одной SMS: модель русского языка и арифметическое сжатие</div>
-    <div class="fact"><b>IMG</b>картинки в 1–16 SMS — вейвлет-кодек и автоуменьшатор сам подберёт размер</div>
-    <div class="fact"><b>MIC</b>голосовые: ~1 секунда речи в одной SMS (речевой кодек Codec2)</div>
-    <div class="fact"><b>f(x)</b>формулы: дроби, корни, степени, интегралы — как в учебнике</div>
-    <div class="fact"><b>0 КБ</b>интернета для переписки — только сотовая связь</div>
-    <div class="fact"><b>48K</b>интерфейс в стиле ZX Spectrum с большими удобными кнопками</div>
+    <div class="fact"><b>×4–5</b>текста в одной SMS, словарь на 30 000 слов</div>
+    <div class="fact"><b>IMG</b>фото и рисунки в 1–16 SMS</div>
+    <div class="fact"><b>MIC</b>голос: ~1 с речи в SMS</div>
+    <div class="fact"><b>ГДЕ</b>координаты, SOS-маяк, 3D-компас</div>
+    <div class="fact"><b>f(x)</b>формулы как в учебнике</div>
+    <div class="fact"><b>0 КБ</b>интернета для переписки</div>
   </div>
-</div>
-
-<div class="paper card" id="android">
-  <h2>ANDROID<span class="tag">ВАШ ТЕЛЕФОН</span></h2>
-  <div class="ver" id="aver">ЗАГРУЖАЮ ВЕРСИЮ...</div>
-  <a class="btn b-green" id="apk" href="ZX-SMS.apk" download>СКАЧАТЬ APK</a>
-  <ol>
-    <li>Нажмите «Скачать APK» и откройте файл.</li>
-    <li>Если телефон спросит — разрешите установку из этого источника.</li>
-    <li>Откройте ZX-SMS и нажмите «ДАТЬ ДОСТУП К SMS».</li>
-    <li>Android 13+: если доступ серый — Настройки → Приложения → ZX-SMS → ⋮ → «Разрешить ограниченные настройки».</li>
-  </ol>
-  <p>Android-версия сама отправляет и принимает SMS. <b>Доступа к интернету у неё нет</b> — в интернет она ничего передать не может, а SMS уходят только тому, кому вы сами нажали ПУСК.
-  Поэтому обновление — через эту страницу (МЕНЮ → ОБНОВЛЕНИЕ откроет её). Новую версию ставьте поверх старой — переписка сохранится.</p>
-</div>
-
-<div class="paper card" id="trust">
-  <h2>ПРОВЕРИТЬ ПОДЛИННОСТЬ<span class="tag">БЕЗОПАСНОСТЬ</span></h2>
-  <p>ZX-SMS читает только SMS, которые начинаются с «ZX». Банковские SMS и коды приложение отбрасывает сразу, не сохраняя
-  (кроме случая, когда вы сами сделаете его основным SMS-приложением). Серверов нет, переписка — только в телефоне.</p>
-  <p class="note">ПОДПИСЬ ПРИЛОЖЕНИЯ (SHA-256 сертификата) — сверьте с МЕНЮ → ЧТО ВИДИТ ПРИЛОЖЕНИЕ:</p>
-  <div class="ver hash">31 1E 55 28 9E 86 33 24<br>CB B6 5D 83 22 83 C8 A6<br>C2 43 F9 DF B9 BA 08 9A<br>D0 3A BA BE 6A 68 23 26</div>
-  <p class="note">КОНТРОЛЬНАЯ СУММА ФАЙЛА ZX-SMS.apk (SHA-256):</p>
-  <div class="ver hash" id="apksha">ЗАГРУЖАЮ...</div>
-  <p class="note">Проверка на компьютере: <b>sha256sum ZX-SMS.apk</b> (Linux), <b>certutil -hashfile ZX-SMS.apk SHA256</b> (Windows),
-  подпись — <b>apksigner verify --print-certs ZX-SMS.apk</b>.</p>
-  <a class="btn b-white" id="src" href="#" style="display:none">ИСХОДНЫЙ КОД</a>
-  <p class="note" id="srcSoon">Исходный код — скоро здесь появится ссылка на репозиторий.</p>
-</div>
-
-<div class="paper card" id="iphone">
-  <h2>IPHONE<span class="tag">ВАШ ТЕЛЕФОН</span></h2>
-  <div class="ver" id="iver">ВЕБ-ПРИЛОЖЕНИЕ, РАБОТАЕТ БЕЗ ИНТЕРНЕТА ПОСЛЕ УСТАНОВКИ</div>
-  <a class="btn b-cyan" href="app/index.html">ОТКРЫТЬ ZX-SMS ДЛЯ IPHONE</a>
-  <ol>
-    <li>Откройте ссылку в <b>Safari</b>.</li>
-    <li>Нажмите «Поделиться» (квадрат со стрелкой) → «На экран Домой».</li>
-    <li>Запускайте ZX-SMS с экрана «Домой» — работает и без интернета.</li>
-  </ol>
-  <p class="note">iOS не разрешает приложениям самим отправлять и читать SMS. Поэтому на iPhone ZX-SMS готовит сообщение и открывает «Сообщения» — остаётся нажать «Отправить».
-  Принятую SMS скопируйте и нажмите ПРИЁМ, либо настройте автоприём через «Команды» (инструкция в МЕНЮ приложения).</p>
-</div>
-
-<div class="paper card" id="symbian">
-  <h2>SYMBIAN И КНОПОЧНЫЕ<span class="tag">JAVA</span></h2>
-  <div class="ver">NOKIA S60 / SYMBIAN, СТАРЫЕ NOKIA, SONY ERICSSON, SAMSUNG С JAVA (MIDP 2.0)</div>
-  <a class="btn b-yellow" href="ZX-SMS.jar" download>СКАЧАТЬ ZX-SMS.JAR</a>
-  <ol>
-    <li>Скачайте <b>ZX-SMS.jar</b> прямо на телефон или перекиньте его по кабелю/Bluetooth и откройте — телефон установит программу.</li>
-    <li>Если телефон просит JAD-файл: <a href="ZX-SMS.jad">ZX-SMS.jad</a>.</li>
-    <li>Отправка — «Написать». Приём: Java-программы не видят входящие SMS, поэтому скопируйте SMS с кадром <b>ZX…</b> и вставьте в «Прочитать кадры».</li>
-  </ol>
-  <p class="note">Здесь только текст и формулы; картинки и голос откроет Android или iPhone.</p>
+  <div class="shots" id="shots"></div>
 </div>
 
 <div class="paper">
-  <h2>ПЕРЕДАТЬ ДРУГУ</h2>
-  <div class="qr">
-    <div class="code"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges"><rect width="33" height="33" fill="#fff"/><path d="M2,2h1v1h-1zM3,2h1v1h-1zM4,2h1v1h-1zM5,2h1v1h-1zM6,2h1v1h-1zM7,2h1v1h-1zM8,2h1v1h-1zM13,2h1v1h-1zM14,2h1v1h-1zM15,2h1v1h-1zM16,2h1v1h-1zM17,2h1v1h-1zM18,2h1v1h-1zM19,2h1v1h-1zM21,2h1v1h-1zM24,2h1v1h-1zM25,2h1v1h-1zM26,2h1v1h-1zM27,2h1v1h-1zM28,2h1v1h-1zM29,2h1v1h-1zM30,2h1v1h-1zM2,3h1v1h-1zM8,3h1v1h-1zM10,3h1v1h-1zM13,3h1v1h-1zM16,3h1v1h-1zM17,3h1v1h-1zM18,3h1v1h-1zM19,3h1v1h-1zM21,3h1v1h-1zM24,3h1v1h-1zM30,3h1v1h-1zM2,4h1v1h-1zM4,4h1v1h-1zM5,4h1v1h-1zM6,4h1v1h-1zM8,4h1v1h-1zM14,4h1v1h-1zM17,4h1v1h-1zM18,4h1v1h-1zM20,4h1v1h-1zM21,4h1v1h-1zM24,4h1v1h-1zM26,4h1v1h-1zM27,4h1v1h-1zM28,4h1v1h-1zM30,4h1v1h-1zM2,5h1v1h-1zM4,5h1v1h-1zM5,5h1v1h-1zM6,5h1v1h-1zM8,5h1v1h-1zM11,5h1v1h-1zM12,5h1v1h-1zM14,5h1v1h-1zM15,5h1v1h-1zM17,5h1v1h-1zM18,5h1v1h-1zM20,5h1v1h-1zM24,5h1v1h-1zM26,5h1v1h-1zM27,5h1v1h-1zM28,5h1v1h-1zM30,5h1v1h-1zM2,6h1v1h-1zM4,6h1v1h-1zM5,6h1v1h-1zM6,6h1v1h-1zM8,6h1v1h-1zM10,6h1v1h-1zM12,6h1v1h-1zM13,6h1v1h-1zM15,6h1v1h-1zM16,6h1v1h-1zM17,6h1v1h-1zM19,6h1v1h-1zM20,6h1v1h-1zM21,6h1v1h-1zM22,6h1v1h-1zM24,6h1v1h-1zM26,6h1v1h-1zM27,6h1v1h-1zM28,6h1v1h-1zM30,6h1v1h-1zM2,7h1v1h-1zM8,7h1v1h-1zM11,7h1v1h-1zM12,7h1v1h-1zM16,7h1v1h-1zM17,7h1v1h-1zM18,7h1v1h-1zM20,7h1v1h-1zM21,7h1v1h-1zM24,7h1v1h-1zM30,7h1v1h-1zM2,8h1v1h-1zM3,8h1v1h-1zM4,8h1v1h-1zM5,8h1v1h-1zM6,8h1v1h-1zM7,8h1v1h-1zM8,8h1v1h-1zM10,8h1v1h-1zM12,8h1v1h-1zM14,8h1v1h-1zM16,8h1v1h-1zM18,8h1v1h-1zM20,8h1v1h-1zM22,8h1v1h-1zM24,8h1v1h-1zM25,8h1v1h-1zM26,8h1v1h-1zM27,8h1v1h-1zM28,8h1v1h-1zM29,8h1v1h-1zM30,8h1v1h-1zM11,9h1v1h-1zM12,9h1v1h-1zM13,9h1v1h-1zM17,9h1v1h-1zM18,9h1v1h-1zM19,9h1v1h-1zM2,10h1v1h-1zM4,10h1v1h-1zM6,10h1v1h-1zM8,10h1v1h-1zM14,10h1v1h-1zM17,10h1v1h-1zM18,10h1v1h-1zM19,10h1v1h-1zM20,10h1v1h-1zM21,10h1v1h-1zM22,10h1v1h-1zM26,10h1v1h-1zM29,10h1v1h-1zM2,11h1v1h-1zM4,11h1v1h-1zM5,11h1v1h-1zM6,11h1v1h-1zM7,11h1v1h-1zM10,11h1v1h-1zM11,11h1v1h-1zM12,11h1v1h-1zM13,11h1v1h-1zM14,11h1v1h-1zM15,11h1v1h-1zM18,11h1v1h-1zM22,11h1v1h-1zM24,11h1v1h-1zM25,11h1v1h-1zM27,11h1v1h-1zM30,11h1v1h-1zM2,12h1v1h-1zM3,12h1v1h-1zM4,12h1v1h-1zM5,12h1v1h-1zM7,12h1v1h-1zM8,12h1v1h-1zM10,12h1v1h-1zM12,12h1v1h-1zM13,12h1v1h-1zM14,12h1v1h-1zM16,12h1v1h-1zM22,12h1v1h-1zM25,12h1v1h-1zM26,12h1v1h-1zM28,12h1v1h-1zM29,12h1v1h-1zM30,12h1v1h-1zM3,13h1v1h-1zM4,13h1v1h-1zM6,13h1v1h-1zM12,13h1v1h-1zM14,13h1v1h-1zM15,13h1v1h-1zM16,13h1v1h-1zM19,13h1v1h-1zM20,13h1v1h-1zM21,13h1v1h-1zM22,13h1v1h-1zM23,13h1v1h-1zM26,13h1v1h-1zM29,13h1v1h-1zM2,14h1v1h-1zM3,14h1v1h-1zM4,14h1v1h-1zM5,14h1v1h-1zM7,14h1v1h-1zM8,14h1v1h-1zM11,14h1v1h-1zM14,14h1v1h-1zM16,14h1v1h-1zM19,14h1v1h-1zM20,14h1v1h-1zM22,14h1v1h-1zM24,14h1v1h-1zM27,14h1v1h-1zM29,14h1v1h-1zM30,14h1v1h-1zM3,15h1v1h-1zM4,15h1v1h-1zM9,15h1v1h-1zM13,15h1v1h-1zM16,15h1v1h-1zM18,15h1v1h-1zM22,15h1v1h-1zM24,15h1v1h-1zM25,15h1v1h-1zM27,15h1v1h-1zM30,15h1v1h-1zM5,16h1v1h-1zM6,16h1v1h-1zM8,16h1v1h-1zM9,16h1v1h-1zM10,16h1v1h-1zM11,16h1v1h-1zM14,16h1v1h-1zM15,16h1v1h-1zM18,16h1v1h-1zM22,16h1v1h-1zM24,16h1v1h-1zM25,16h1v1h-1zM26,16h1v1h-1zM27,16h1v1h-1zM29,16h1v1h-1zM30,16h1v1h-1zM4,17h1v1h-1zM5,17h1v1h-1zM10,17h1v1h-1zM11,17h1v1h-1zM13,17h1v1h-1zM14,17h1v1h-1zM17,17h1v1h-1zM19,17h1v1h-1zM20,17h1v1h-1zM23,17h1v1h-1zM26,17h1v1h-1zM27,17h1v1h-1zM29,17h1v1h-1zM4,18h1v1h-1zM5,18h1v1h-1zM7,18h1v1h-1zM8,18h1v1h-1zM9,18h1v1h-1zM13,18h1v1h-1zM14,18h1v1h-1zM17,18h1v1h-1zM19,18h1v1h-1zM22,18h1v1h-1zM23,18h1v1h-1zM24,18h1v1h-1zM27,18h1v1h-1zM29,18h1v1h-1zM30,18h1v1h-1zM3,19h1v1h-1zM5,19h1v1h-1zM6,19h1v1h-1zM9,19h1v1h-1zM10,19h1v1h-1zM11,19h1v1h-1zM12,19h1v1h-1zM13,19h1v1h-1zM15,19h1v1h-1zM18,19h1v1h-1zM19,19h1v1h-1zM20,19h1v1h-1zM22,19h1v1h-1zM23,19h1v1h-1zM24,19h1v1h-1zM25,19h1v1h-1zM27,19h1v1h-1zM28,19h1v1h-1zM30,19h1v1h-1zM2,20h1v1h-1zM4,20h1v1h-1zM5,20h1v1h-1zM6,20h1v1h-1zM8,20h1v1h-1zM9,20h1v1h-1zM16,20h1v1h-1zM18,20h1v1h-1zM20,20h1v1h-1zM22,20h1v1h-1zM24,20h1v1h-1zM29,20h1v1h-1zM30,20h1v1h-1zM3,21h1v1h-1zM4,21h1v1h-1zM5,21h1v1h-1zM9,21h1v1h-1zM10,21h1v1h-1zM12,21h1v1h-1zM13,21h1v1h-1zM14,21h1v1h-1zM15,21h1v1h-1zM16,21h1v1h-1zM19,21h1v1h-1zM21,21h1v1h-1zM26,21h1v1h-1zM27,21h1v1h-1zM29,21h1v1h-1zM2,22h1v1h-1zM4,22h1v1h-1zM5,22h1v1h-1zM6,22h1v1h-1zM8,22h1v1h-1zM9,22h1v1h-1zM14,22h1v1h-1zM16,22h1v1h-1zM17,22h1v1h-1zM19,22h1v1h-1zM20,22h1v1h-1zM22,22h1v1h-1zM23,22h1v1h-1zM24,22h1v1h-1zM25,22h1v1h-1zM26,22h1v1h-1zM10,23h1v1h-1zM11,23h1v1h-1zM13,23h1v1h-1zM14,23h1v1h-1zM16,23h1v1h-1zM18,23h1v1h-1zM19,23h1v1h-1zM20,23h1v1h-1zM22,23h1v1h-1zM26,23h1v1h-1zM28,23h1v1h-1zM29,23h1v1h-1zM30,23h1v1h-1zM2,24h1v1h-1zM3,24h1v1h-1zM4,24h1v1h-1zM5,24h1v1h-1zM6,24h1v1h-1zM7,24h1v1h-1zM8,24h1v1h-1zM13,24h1v1h-1zM15,24h1v1h-1zM20,24h1v1h-1zM21,24h1v1h-1zM22,24h1v1h-1zM24,24h1v1h-1zM26,24h1v1h-1zM27,24h1v1h-1zM29,24h1v1h-1zM30,24h1v1h-1zM2,25h1v1h-1zM8,25h1v1h-1zM11,25h1v1h-1zM12,25h1v1h-1zM14,25h1v1h-1zM18,25h1v1h-1zM19,25h1v1h-1zM20,25h1v1h-1zM22,25h1v1h-1zM26,25h1v1h-1zM27,25h1v1h-1zM2,26h1v1h-1zM4,26h1v1h-1zM5,26h1v1h-1zM6,26h1v1h-1zM8,26h1v1h-1zM10,26h1v1h-1zM12,26h1v1h-1zM13,26h1v1h-1zM17,26h1v1h-1zM18,26h1v1h-1zM19,26h1v1h-1zM22,26h1v1h-1zM23,26h1v1h-1zM24,26h1v1h-1zM25,26h1v1h-1zM26,26h1v1h-1zM29,26h1v1h-1zM30,26h1v1h-1zM2,27h1v1h-1zM4,27h1v1h-1zM5,27h1v1h-1zM6,27h1v1h-1zM8,27h1v1h-1zM11,27h1v1h-1zM12,27h1v1h-1zM13,27h1v1h-1zM14,27h1v1h-1zM19,27h1v1h-1zM21,27h1v1h-1zM25,27h1v1h-1zM26,27h1v1h-1zM28,27h1v1h-1zM29,27h1v1h-1zM30,27h1v1h-1zM2,28h1v1h-1zM4,28h1v1h-1zM5,28h1v1h-1zM6,28h1v1h-1zM8,28h1v1h-1zM10,28h1v1h-1zM12,28h1v1h-1zM13,28h1v1h-1zM16,28h1v1h-1zM20,28h1v1h-1zM25,28h1v1h-1zM26,28h1v1h-1zM27,28h1v1h-1zM30,28h1v1h-1zM2,29h1v1h-1zM8,29h1v1h-1zM11,29h1v1h-1zM12,29h1v1h-1zM13,29h1v1h-1zM17,29h1v1h-1zM19,29h1v1h-1zM20,29h1v1h-1zM22,29h1v1h-1zM25,29h1v1h-1zM29,29h1v1h-1zM2,30h1v1h-1zM3,30h1v1h-1zM4,30h1v1h-1zM5,30h1v1h-1zM6,30h1v1h-1zM7,30h1v1h-1zM8,30h1v1h-1zM10,30h1v1h-1zM11,30h1v1h-1zM12,30h1v1h-1zM13,30h1v1h-1zM14,30h1v1h-1zM16,30h1v1h-1zM17,30h1v1h-1zM18,30h1v1h-1zM19,30h1v1h-1zM21,30h1v1h-1zM22,30h1v1h-1zM24,30h1v1h-1zM27,30h1v1h-1zM29,30h1v1h-1zM30,30h1v1h-1z" fill="#000"/></svg></div>
-    <p>Наведите камеру телефона на код — откроется эта страница.<br>Адрес: <b>покрова.рф/zxsms</b><br><br>
-    У собеседника тоже должен стоять ZX-SMS (версия 2.0 и новее — Android и iPhone понимают друг друга).</p>
+  <div class="tabs" id="tabs">
+    <button data-p="android">ANDROID</button><button data-p="iphone">IPHONE</button><button data-p="symbian">SYMBIAN</button>
+  </div>
+
+  <div class="pane" id="android">
+    <div class="ver" id="aver">ЗАГРУЖАЮ ВЕРСИЮ...</div>
+    <a class="btn b1" href="stats.php?dl=apk">СКАЧАТЬ APK</a>
+    <ol>
+      <li>Откройте скачанный файл, разрешите установку из этого источника.</li>
+      <li>В ZX-SMS нажмите «ДАТЬ ДОСТУП К SMS».</li>
+      <li>Android 13+, если доступ серый: Настройки → Приложения → ZX-SMS → ⋮ → «Разрешить ограниченные настройки».</li>
+    </ol>
+    <p class="note">Скоро в RuStore. Обновления приложение подскажет само.</p>
+  </div>
+
+  <div class="pane" id="iphone">
+    <div class="ver" id="iver">ВЕБ-ПРИЛОЖЕНИЕ, РАБОТАЕТ БЕЗ ИНТЕРНЕТА ПОСЛЕ УСТАНОВКИ</div>
+    <a class="btn b2" href="app/index.html">ОТКРЫТЬ ZX-SMS ДЛЯ IPHONE</a>
+    <ol>
+      <li>Откройте ссылку в Safari.</li>
+      <li>«Поделиться» → «На экран Домой».</li>
+      <li>Запускайте с экрана «Домой».</li>
+    </ol>
+    <p class="note">iOS не даёт приложениям самим слать SMS: ZX-SMS готовит сообщение, вы жмёте «Отправить». Принятую SMS — скопировать и нажать ПРИЁМ.</p>
+  </div>
+
+  <div class="pane" id="symbian">
+    <div class="ver">NOKIA S60, SONY ERICSSON, SAMSUNG С JAVA (MIDP 2.0)</div>
+    <a class="btn b3" href="stats.php?dl=jar">СКАЧАТЬ ZX-SMS.JAR</a>
+    <ol>
+      <li>Откройте JAR на телефоне — он установится. Нужен JAD? <a href="stats.php?dl=jad">ZX-SMS.jad</a></li>
+      <li>Приём: скопируйте SMS с кадром ZX… и вставьте в «Прочитать кадры».</li>
+    </ol>
+    <p class="note">Только текст и формулы; картинки и голос откроет Android или iPhone.</p>
   </div>
 </div>
 
-<div class="paper card" id="donate">
-  <h2>ПОДДЕРЖАТЬ АВТОРА<span class="tag">♥</span></h2>
-  <p>ZX-SMS бесплатное, без рекламы и регистрации — и таким останется. Если оно выручило вас без интернета,
-  можно поддержать автора: это время на новые функции, тесты на разных телефонах и оплату сайта.</p>
-  <a class="btn b-mag" href="https://yoomoney.ru/to/410013144940108/0" target="_blank" rel="noopener">ПОДДЕРЖАТЬ ЧЕРЕЗ ЮMONEY</a>
-  <p class="note">Сумму выбираете сами. Спасибо!</p>
-</div>
+<details>
+  <summary>ПЕРЕДАТЬ ДРУГУ (QR-КОД)</summary>
+  <div class="qr">
+    <div class="code"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges"><rect width="33" height="33" fill="#fff"/><path d="M2,2h1v1h-1zM3,2h1v1h-1zM4,2h1v1h-1zM5,2h1v1h-1zM6,2h1v1h-1zM7,2h1v1h-1zM8,2h1v1h-1zM13,2h1v1h-1zM14,2h1v1h-1zM15,2h1v1h-1zM16,2h1v1h-1zM17,2h1v1h-1zM18,2h1v1h-1zM19,2h1v1h-1zM21,2h1v1h-1zM24,2h1v1h-1zM25,2h1v1h-1zM26,2h1v1h-1zM27,2h1v1h-1zM28,2h1v1h-1zM29,2h1v1h-1zM30,2h1v1h-1zM2,3h1v1h-1zM8,3h1v1h-1zM10,3h1v1h-1zM13,3h1v1h-1zM16,3h1v1h-1zM17,3h1v1h-1zM18,3h1v1h-1zM19,3h1v1h-1zM21,3h1v1h-1zM24,3h1v1h-1zM30,3h1v1h-1zM2,4h1v1h-1zM4,4h1v1h-1zM5,4h1v1h-1zM6,4h1v1h-1zM8,4h1v1h-1zM14,4h1v1h-1zM17,4h1v1h-1zM18,4h1v1h-1zM20,4h1v1h-1zM21,4h1v1h-1zM24,4h1v1h-1zM26,4h1v1h-1zM27,4h1v1h-1zM28,4h1v1h-1zM30,4h1v1h-1zM2,5h1v1h-1zM4,5h1v1h-1zM5,5h1v1h-1zM6,5h1v1h-1zM8,5h1v1h-1zM11,5h1v1h-1zM12,5h1v1h-1zM14,5h1v1h-1zM15,5h1v1h-1zM17,5h1v1h-1zM18,5h1v1h-1zM20,5h1v1h-1zM24,5h1v1h-1zM26,5h1v1h-1zM27,5h1v1h-1zM28,5h1v1h-1zM30,5h1v1h-1zM2,6h1v1h-1zM4,6h1v1h-1zM5,6h1v1h-1zM6,6h1v1h-1zM8,6h1v1h-1zM10,6h1v1h-1zM12,6h1v1h-1zM13,6h1v1h-1zM15,6h1v1h-1zM16,6h1v1h-1zM17,6h1v1h-1zM19,6h1v1h-1zM20,6h1v1h-1zM21,6h1v1h-1zM22,6h1v1h-1zM24,6h1v1h-1zM26,6h1v1h-1zM27,6h1v1h-1zM28,6h1v1h-1zM30,6h1v1h-1zM2,7h1v1h-1zM8,7h1v1h-1zM11,7h1v1h-1zM12,7h1v1h-1zM16,7h1v1h-1zM17,7h1v1h-1zM18,7h1v1h-1zM20,7h1v1h-1zM21,7h1v1h-1zM24,7h1v1h-1zM30,7h1v1h-1zM2,8h1v1h-1zM3,8h1v1h-1zM4,8h1v1h-1zM5,8h1v1h-1zM6,8h1v1h-1zM7,8h1v1h-1zM8,8h1v1h-1zM10,8h1v1h-1zM12,8h1v1h-1zM14,8h1v1h-1zM16,8h1v1h-1zM18,8h1v1h-1zM20,8h1v1h-1zM22,8h1v1h-1zM24,8h1v1h-1zM25,8h1v1h-1zM26,8h1v1h-1zM27,8h1v1h-1zM28,8h1v1h-1zM29,8h1v1h-1zM30,8h1v1h-1zM11,9h1v1h-1zM12,9h1v1h-1zM13,9h1v1h-1zM17,9h1v1h-1zM18,9h1v1h-1zM19,9h1v1h-1zM2,10h1v1h-1zM4,10h1v1h-1zM6,10h1v1h-1zM8,10h1v1h-1zM14,10h1v1h-1zM17,10h1v1h-1zM18,10h1v1h-1zM19,10h1v1h-1zM20,10h1v1h-1zM21,10h1v1h-1zM22,10h1v1h-1zM26,10h1v1h-1zM29,10h1v1h-1zM2,11h1v1h-1zM4,11h1v1h-1zM5,11h1v1h-1zM6,11h1v1h-1zM7,11h1v1h-1zM10,11h1v1h-1zM11,11h1v1h-1zM12,11h1v1h-1zM13,11h1v1h-1zM14,11h1v1h-1zM15,11h1v1h-1zM18,11h1v1h-1zM22,11h1v1h-1zM24,11h1v1h-1zM25,11h1v1h-1zM27,11h1v1h-1zM30,11h1v1h-1zM2,12h1v1h-1zM3,12h1v1h-1zM4,12h1v1h-1zM5,12h1v1h-1zM7,12h1v1h-1zM8,12h1v1h-1zM10,12h1v1h-1zM12,12h1v1h-1zM13,12h1v1h-1zM14,12h1v1h-1zM16,12h1v1h-1zM22,12h1v1h-1zM25,12h1v1h-1zM26,12h1v1h-1zM28,12h1v1h-1zM29,12h1v1h-1zM30,12h1v1h-1zM3,13h1v1h-1zM4,13h1v1h-1zM6,13h1v1h-1zM12,13h1v1h-1zM14,13h1v1h-1zM15,13h1v1h-1zM16,13h1v1h-1zM19,13h1v1h-1zM20,13h1v1h-1zM21,13h1v1h-1zM22,13h1v1h-1zM23,13h1v1h-1zM26,13h1v1h-1zM29,13h1v1h-1zM2,14h1v1h-1zM3,14h1v1h-1zM4,14h1v1h-1zM5,14h1v1h-1zM7,14h1v1h-1zM8,14h1v1h-1zM11,14h1v1h-1zM14,14h1v1h-1zM16,14h1v1h-1zM19,14h1v1h-1zM20,14h1v1h-1zM22,14h1v1h-1zM24,14h1v1h-1zM27,14h1v1h-1zM29,14h1v1h-1zM30,14h1v1h-1zM3,15h1v1h-1zM4,15h1v1h-1zM9,15h1v1h-1zM13,15h1v1h-1zM16,15h1v1h-1zM18,15h1v1h-1zM22,15h1v1h-1zM24,15h1v1h-1zM25,15h1v1h-1zM27,15h1v1h-1zM30,15h1v1h-1zM5,16h1v1h-1zM6,16h1v1h-1zM8,16h1v1h-1zM9,16h1v1h-1zM10,16h1v1h-1zM11,16h1v1h-1zM14,16h1v1h-1zM15,16h1v1h-1zM18,16h1v1h-1zM22,16h1v1h-1zM24,16h1v1h-1zM25,16h1v1h-1zM26,16h1v1h-1zM27,16h1v1h-1zM29,16h1v1h-1zM30,16h1v1h-1zM4,17h1v1h-1zM5,17h1v1h-1zM10,17h1v1h-1zM11,17h1v1h-1zM13,17h1v1h-1zM14,17h1v1h-1zM17,17h1v1h-1zM19,17h1v1h-1zM20,17h1v1h-1zM23,17h1v1h-1zM26,17h1v1h-1zM27,17h1v1h-1zM29,17h1v1h-1zM4,18h1v1h-1zM5,18h1v1h-1zM7,18h1v1h-1zM8,18h1v1h-1zM9,18h1v1h-1zM13,18h1v1h-1zM14,18h1v1h-1zM17,18h1v1h-1zM19,18h1v1h-1zM22,18h1v1h-1zM23,18h1v1h-1zM24,18h1v1h-1zM27,18h1v1h-1zM29,18h1v1h-1zM30,18h1v1h-1zM3,19h1v1h-1zM5,19h1v1h-1zM6,19h1v1h-1zM9,19h1v1h-1zM10,19h1v1h-1zM11,19h1v1h-1zM12,19h1v1h-1zM13,19h1v1h-1zM15,19h1v1h-1zM18,19h1v1h-1zM19,19h1v1h-1zM20,19h1v1h-1zM22,19h1v1h-1zM23,19h1v1h-1zM24,19h1v1h-1zM25,19h1v1h-1zM27,19h1v1h-1zM28,19h1v1h-1zM30,19h1v1h-1zM2,20h1v1h-1zM4,20h1v1h-1zM5,20h1v1h-1zM6,20h1v1h-1zM8,20h1v1h-1zM9,20h1v1h-1zM16,20h1v1h-1zM18,20h1v1h-1zM20,20h1v1h-1zM22,20h1v1h-1zM24,20h1v1h-1zM29,20h1v1h-1zM30,20h1v1h-1zM3,21h1v1h-1zM4,21h1v1h-1zM5,21h1v1h-1zM9,21h1v1h-1zM10,21h1v1h-1zM12,21h1v1h-1zM13,21h1v1h-1zM14,21h1v1h-1zM15,21h1v1h-1zM16,21h1v1h-1zM19,21h1v1h-1zM21,21h1v1h-1zM26,21h1v1h-1zM27,21h1v1h-1zM29,21h1v1h-1zM2,22h1v1h-1zM4,22h1v1h-1zM5,22h1v1h-1zM6,22h1v1h-1zM8,22h1v1h-1zM9,22h1v1h-1zM14,22h1v1h-1zM16,22h1v1h-1zM17,22h1v1h-1zM19,22h1v1h-1zM20,22h1v1h-1zM22,22h1v1h-1zM23,22h1v1h-1zM24,22h1v1h-1zM25,22h1v1h-1zM26,22h1v1h-1zM10,23h1v1h-1zM11,23h1v1h-1zM13,23h1v1h-1zM14,23h1v1h-1zM16,23h1v1h-1zM18,23h1v1h-1zM19,23h1v1h-1zM20,23h1v1h-1zM22,23h1v1h-1zM26,23h1v1h-1zM28,23h1v1h-1zM29,23h1v1h-1zM30,23h1v1h-1zM2,24h1v1h-1zM3,24h1v1h-1zM4,24h1v1h-1zM5,24h1v1h-1zM6,24h1v1h-1zM7,24h1v1h-1zM8,24h1v1h-1zM13,24h1v1h-1zM15,24h1v1h-1zM20,24h1v1h-1zM21,24h1v1h-1zM22,24h1v1h-1zM24,24h1v1h-1zM26,24h1v1h-1zM27,24h1v1h-1zM29,24h1v1h-1zM30,24h1v1h-1zM2,25h1v1h-1zM8,25h1v1h-1zM11,25h1v1h-1zM12,25h1v1h-1zM14,25h1v1h-1zM18,25h1v1h-1zM19,25h1v1h-1zM20,25h1v1h-1zM22,25h1v1h-1zM26,25h1v1h-1zM27,25h1v1h-1zM2,26h1v1h-1zM4,26h1v1h-1zM5,26h1v1h-1zM6,26h1v1h-1zM8,26h1v1h-1zM10,26h1v1h-1zM12,26h1v1h-1zM13,26h1v1h-1zM17,26h1v1h-1zM18,26h1v1h-1zM19,26h1v1h-1zM22,26h1v1h-1zM23,26h1v1h-1zM24,26h1v1h-1zM25,26h1v1h-1zM26,26h1v1h-1zM29,26h1v1h-1zM30,26h1v1h-1zM2,27h1v1h-1zM4,27h1v1h-1zM5,27h1v1h-1zM6,27h1v1h-1zM8,27h1v1h-1zM11,27h1v1h-1zM12,27h1v1h-1zM13,27h1v1h-1zM14,27h1v1h-1zM19,27h1v1h-1zM21,27h1v1h-1zM25,27h1v1h-1zM26,27h1v1h-1zM28,27h1v1h-1zM29,27h1v1h-1zM30,27h1v1h-1zM2,28h1v1h-1zM4,28h1v1h-1zM5,28h1v1h-1zM6,28h1v1h-1zM8,28h1v1h-1zM10,28h1v1h-1zM12,28h1v1h-1zM13,28h1v1h-1zM16,28h1v1h-1zM20,28h1v1h-1zM25,28h1v1h-1zM26,28h1v1h-1zM27,28h1v1h-1zM30,28h1v1h-1zM2,29h1v1h-1zM8,29h1v1h-1zM11,29h1v1h-1zM12,29h1v1h-1zM13,29h1v1h-1zM17,29h1v1h-1zM19,29h1v1h-1zM20,29h1v1h-1zM22,29h1v1h-1zM25,29h1v1h-1zM29,29h1v1h-1zM2,30h1v1h-1zM3,30h1v1h-1zM4,30h1v1h-1zM5,30h1v1h-1zM6,30h1v1h-1zM7,30h1v1h-1zM8,30h1v1h-1zM10,30h1v1h-1zM11,30h1v1h-1zM12,30h1v1h-1zM13,30h1v1h-1zM14,30h1v1h-1zM16,30h1v1h-1zM17,30h1v1h-1zM18,30h1v1h-1zM19,30h1v1h-1zM21,30h1v1h-1zM22,30h1v1h-1zM24,30h1v1h-1zM27,30h1v1h-1zM29,30h1v1h-1zM30,30h1v1h-1z" fill="#000"/></svg></div>
+    <p>Наведите камеру — откроется эта страница: <b>покрова.рф/zxsms</b><br>У собеседника тоже должен стоять ZX-SMS (Android, iPhone и Symbian понимают друг друга).</p>
+  </div>
+</details>
+
+<details>
+  <summary>ПРОВЕРИТЬ ПОДЛИННОСТЬ APK</summary>
+  <div>
+    <p class="note">Отпечаток подписи (SHA-256 сертификата) — сверьте с МЕНЮ → ЧТО ВИДИТ ПРИЛОЖЕНИЕ:</p>
+    <div class="hash">31 1E 55 28 9E 86 33 24 CB B6 5D 83 22 83 C8 A6 C2 43 F9 DF B9 BA 08 9A D0 3A BA BE 6A 68 23 26</div>
+    <p class="note">Контрольная сумма ZX-SMS.apk (SHA-256):</p>
+    <div class="hash" id="apksha">ЗАГРУЖАЮ...</div>
+    <p>Проверка: <b>sha256sum ZX-SMS.apk</b> (Linux), <b>certutil -hashfile ZX-SMS.apk SHA256</b> (Windows).</p>
+    <p><a id="src" href="https://github.com/Pochinit/ZX-SMS" target="_blank" rel="noopener">Исходный код на GitHub</a></p>
+  </div>
+</details>
+
+<details>
+  <summary>ПОДДЕРЖАТЬ АВТОРА ♥</summary>
+  <div>
+    <p>ZX-SMS бесплатное, без рекламы и регистрации — и таким останется. Поддержка — это время на новые функции и оплата сайта.</p>
+    <a class="btn b4" href="https://yoomoney.ru/to/410013144940108/0" target="_blank" rel="noopener">ПОДДЕРЖАТЬ ЧЕРЕЗ ЮMONEY</a>
+  </div>
+</details>
 
 <footer>
-  Приложение создал GeX, г. Севастополь, 2026<br>
-  Детский научный клуб (ДНК) • Покровский собор<br>
-  Речевой кодек Codec2 © David Rowe и авторы, GNU LGPL 2.1 • Шрифт Press Start 2P, SIL OFL 1.1<br>
-  <span class="report">0 OK, 0:1</span>
+  Приложение создал GeX, г. Севастополь, 2026 • ДНК, Покровский собор<br>
+  Codec2 © David Rowe, LGPL 2.1 • Press Start 2P, SIL OFL 1.1 • словарь wordfreq, CC BY-SA 4.0
 </footer>
 
 <script>
 (function () {
+  var root = document.documentElement;
+  var KEY = 'zxsms-theme';
+  var NUM = { zx: 0, lcd: 1, pip: 2, mod: 3, tg: 4 };
+  var SHOTS = ['chat', 'list', 'compass', 'edit'];
+
+  function shots(t) {
+    var box = document.getElementById('shots'), n = NUM[t];
+    box.innerHTML = '';
+    SHOTS.forEach(function (k) {
+      var im = new Image();
+      im.loading = 'lazy';
+      im.alt = '';
+      im.src = 'shots/' + k + '_t' + n + '.jpg';
+      im.onerror = function () { im.remove(); };
+      box.appendChild(im);
+    });
+  }
+  function setTheme(t, save) {
+    if (!(t in NUM)) t = 'zx';
+    root.setAttribute('data-theme', t);
+    [].forEach.call(document.querySelectorAll('#themes button'), function (b) { b.classList.toggle('on', b.dataset.t === t); });
+    var tc = getComputedStyle(root).getPropertyValue('--border').trim();
+    document.querySelector('meta[name=theme-color]').setAttribute('content', tc || '#000');
+    shots(t);
+    if (save) try { localStorage.setItem(KEY, t); } catch (e) {}
+  }
+  document.getElementById('themes').addEventListener('click', function (e) { if (e.target.dataset.t) setTheme(e.target.dataset.t, true); });
+  setTheme(root.getAttribute('data-theme'), false);
+
+  // вкладки платформ: сразу открыта ваша
   var ua = navigator.userAgent;
   var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  var android = /Android/i.test(ua);
-  var mine = ios ? 'iphone' : (android ? 'android' : null);
-  if (mine) {
-    var el = document.getElementById(mine);
-    el.classList.add('mine');
-    el.parentNode.insertBefore(el, el.parentNode.children[1]);
+  var sym = /Symbian|SymbOS|Series60|S60|J2ME|MIDP/i.test(ua);
+  function tab(p) {
+    [].forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.dataset.p === p); });
+    [].forEach.call(document.querySelectorAll('.pane'), function (x) { x.classList.toggle('on', x.id === p); });
   }
+  document.getElementById('tabs').addEventListener('click', function (e) { if (e.target.dataset.p) tab(e.target.dataset.p); });
+  tab(ios ? 'iphone' : sym ? 'symbian' : 'android');
+
   fetch('version.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (v) {
     document.getElementById('aver').textContent = 'ВЕРСИЯ ' + v.versionName + (v.notes ? ' • ' + v.notes : '');
-    if (v.sha256) { var g = v.sha256.match(/.{1,8}/g); document.getElementById('apksha').textContent = g.slice(0, 4).join(' ') + '\n' + g.slice(4).join(' '); }
-    if (v.source) { var a = document.getElementById('src'); a.href = v.source; a.style.display = 'block'; document.getElementById('srcSoon').style.display = 'none'; }
+    if (v.sha256) document.getElementById('apksha').textContent = v.sha256.match(/.{1,8}/g).join(' ');
+    if (v.source) document.getElementById('src').href = v.source;
     if (v.webVersion) document.getElementById('iver').textContent = 'ВЕРСИЯ ' + v.webVersion + ' • РАБОТАЕТ БЕЗ ИНТЕРНЕТА ПОСЛЕ УСТАНОВКИ';
   }).catch(function () { document.getElementById('aver').textContent = 'ПОСЛЕДНЯЯ ВЕРСИЯ'; });
+
+  // счётчики: посетители и скачивания (stats.php рядом; без PHP строка просто не появится)
+  fetch('stats.php?hit=1', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (s) {
+    if (typeof s.visitors !== 'number') return;
+    document.getElementById('sVis').textContent = s.visitors;
+    document.getElementById('sApk').textContent = s.apk;
+    document.getElementById('sJar').textContent = s.jar;
+    document.getElementById('stats').hidden = false;
+  }).catch(function () {});
 })();
 </script>
 </body>

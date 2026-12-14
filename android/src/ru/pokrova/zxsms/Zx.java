@@ -59,7 +59,7 @@ public final class Zx {
     public static final int THEME_ZX = 0, THEME_LCD = 1, THEME_TERM = 2, THEME_MODERN = 3, THEME_TG = 4, THEMES = 5;
     public static final String[] THEME_NAMES = {"ZX SPECTRUM", "ЖК-ЭКРАН", "PIPBOY", "MODERN", "TELEGRAM"};
     /** Порядок: BLACK, BLUE, RED, MAGENTA, GREEN, CYAN, YELLOW, WHITE, B_BLUE, B_RED, B_MAGENTA, B_GREEN, B_CYAN, B_YELLOW, B_WHITE. */
-    private static final int[] ZX_PAL = {0xFF000000, 0xFF0000D7, 0xFFD70000, 0xFFD700D7, 0xFF00D700, 0xFF00D7D7, 0xFFD7D700, 0xFFD7D7D7,
+    static final int[] ZX_PAL = {0xFF000000, 0xFF0000D7, 0xFFD70000, 0xFFD700D7, 0xFF00D700, 0xFF00D7D7, 0xFFD7D700, 0xFFD7D7D7,
             0xFF0000FF, 0xFFFF0000, 0xFFFF00FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFFFF00, 0xFFFFFFFF};
     private static final int[] MODERN_PAL = {0xFF111827, 0xFF1E293B, 0xFFDC2626, 0xFF7C3AED, 0xFF22C55E, 0xFF38BDF8, 0xFFFACC15, 0xFFE5E7EB,
             0xFF3B82F6, 0xFFF87171, 0xFFA78BFA, 0xFF4ADE80, 0xFF7DD3FC, 0xFFFDE047, 0xFFF9FAFB};
@@ -84,7 +84,7 @@ public final class Zx {
         return theme(c) == THEME_LCD;
     }
 
-    private static float lum(int c) {
+    static float lum(int c) {
         return (0.30f * ((c >> 16) & 255) + 0.59f * ((c >> 8) & 255) + 0.11f * (c & 255)) / 255f;
     }
 
@@ -357,6 +357,11 @@ public final class Zx {
 
     /** Шапка экрана: чёрная полоса, надпись и радуга справа. */
     public static LinearLayout header(Context c, View left, String title, String sub) {
+        return header(c, left, null, title, sub);
+    }
+
+    /** То же с картинкой абонента между кнопкой и именем. */
+    public static LinearLayout header(Context c, View left, View avatar, String title, String sub) {
         LinearLayout h = new LinearLayout(c);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
@@ -367,6 +372,11 @@ public final class Zx {
             LinearLayout.LayoutParams l = lp(-2, -2, 0);
             l.rightMargin = dp(c, 10);
             h.addView(left, l);
+        }
+        if (avatar != null) {
+            LinearLayout.LayoutParams l = lp(dp(c, 40), dp(c, 40), 0);
+            l.rightMargin = dp(c, 10);
+            h.addView(avatar, l);
         }
         LinearLayout tt = new LinearLayout(c);
         tt.setOrientation(LinearLayout.VERTICAL);

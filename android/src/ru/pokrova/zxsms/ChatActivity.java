@@ -64,6 +64,7 @@ public class ChatActivity extends Activity {
     private MsgAdapter adapter;
     private ListView list;
     private ZxInput input;
+    private Avatar.AvatarView avatar;
     private TextView stats, report, pending, sendBtn;
     private final Handler h = new Handler(Looper.getMainLooper());
     /** Собеседник с ZX-SMS 3.8+ (обновляется в refresh): читает новые форматы / отвечает на служебные. */
@@ -97,7 +98,9 @@ public class ChatActivity extends Activity {
 
         TextView back = Zx.button(this, "<", Zx.YELLOW, Zx.BLACK);
         back.setOnClickListener(v -> finish());
-        root.addView(Zx.header(this, back, chat.title(), chat.sub()));
+        avatar = Avatar.view(this, k, chat.title(), 40);
+        avatar.setOnClickListener(v -> Avatar.menu(this, k, chat.title(), () -> avatar.bind(k, chat.title())));
+        root.addView(Zx.header(this, back, avatar, chat.title(), chat.sub()));
 
         FrameLayout box = new FrameLayout(this);
         box.setBackgroundColor(Zx.BLACK);
@@ -221,8 +224,29 @@ public class ChatActivity extends Activity {
         setContentView(root);
         String pre = getIntent().getStringExtra("body"); // текст из чужого приложения (sms:...?body=)
         if (pre != null) input.setText(pre);
+        else {
+            String draft = Zx.prefs(this).getString("draft_" + k, null); // черновик: не теряем набранное
+            if (draft != null) {
+                input.setText(draft);
+                input.setSelection(input.getText().length());
+            }
+        }
         applyInputFont();
         updateStats();
+    }
+
+    /** Черновик на каждого абонента: сохраняется при уходе из чата (назад, свайп, другое окно). */
+    private void saveDraft() {
+        if (input == null) return;
+        String t = input.getText().toString();
+        android.content.SharedPreferences.Editor e = Zx.prefs(this).edit();
+        if (t.trim().isEmpty()) e.remove("draft_" + k);
+        else e.putString("draft_" + k, t);
+        e.apply();
+    }
+
+    static String draft(Context c, String k) {
+        return Zx.prefs(c).getString("draft_" + k, null);
     }
 
     private void applyInputFont() {
@@ -263,6 +287,7 @@ public class ChatActivity extends Activity {
         super.onPause();
         if (k.equals(openChat)) openChat = null;
         resumed = false;
+        saveDraft();
         if (readAckPending) {
             h.removeCallbacks(readAck);
             sendReadAck();
@@ -1000,6 +1025,7 @@ public class ChatActivity extends Activity {
     @Override
     protected void onActivityResult(int rc, int res, Intent data) {
         super.onActivityResult(rc, res, data);
+        if (Avatar.onResult(this, rc, res, data)) return;
         if (rc != REQ_IMG || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
         showReport("LOADING \"картинка\"...");

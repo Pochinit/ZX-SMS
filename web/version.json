@@ -1,10 +1,10 @@
 {
-  "versionCode": 16,
-  "versionName": "3.10",
+  "versionCode": 17,
+  "versionName": "3.11",
   "webVersion": "3.10",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "8133c1d24838d4efac556ba6b95906b43327abcffb9ab31d231de810e1e14499",
+  "sha256": "7d9ec8c0e0f37b07e8579585573daac27f7ba3a62d84f47729fcd36dc4e37816",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Словарь слов: русский текст ещё на ~12% короче; 3D-компас к точке из «Я здесь» и SOS; версия для Symbian и кнопочных Java-телефонов"
+  "notes": "Черновик не теряется при выходе из чата; картинки абонентов — фото или пиксель-арт 24×24"
 }

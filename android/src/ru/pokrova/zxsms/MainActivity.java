@@ -280,6 +280,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int rc, int res, Intent data) {
         super.onActivityResult(rc, res, data);
+        if (Avatar.onResult(this, rc, res, data)) return;
         if (rc == SmsStore.REQ_ROLE) {
             Toast.makeText(this, SmsStore.isDefault(this) ? "0 OK: ZX-SMS — основное SMS-приложение" : "Оставлено прежнее SMS-приложение", Toast.LENGTH_LONG).show();
             return;
@@ -311,8 +312,9 @@ public class MainActivity extends Activity {
     private void chatMenu(final Db.Chat ch) {
         new ZxDialog(this)
                 .setTitle(ch.title())
-                .setItems(new String[]{"ПЕРЕИМЕНОВАТЬ", "УДАЛИТЬ ЧАТ"}, (d, w) -> {
+                .setItems(new String[]{"ПЕРЕИМЕНОВАТЬ", "КАРТИНКА", "УДАЛИТЬ ЧАТ"}, (d, w) -> {
                     if (w == 0) rename(ch);
+                    else if (w == 1) Avatar.menu(this, ch.k, ch.title(), this::refresh);
                     else new ZxDialog(this).setMessage("Удалить переписку с " + ch.title() + "?")
                             .setPositiveButton("УДАЛИТЬ", (d2, w2) -> {
                                 Db.get(this).deleteChat(ch.k);
@@ -909,6 +911,10 @@ public class MainActivity extends Activity {
                 int p = Zx.dp(MainActivity.this, 12);
                 row.setPadding(p, p, p, p);
                 row.setMinimumHeight(Zx.dp(MainActivity.this, 72));
+                h.av = Avatar.view(MainActivity.this, null, null, 44);
+                LinearLayout.LayoutParams al = Zx.lp(Zx.dp(MainActivity.this, 44), Zx.dp(MainActivity.this, 44), 0);
+                al.rightMargin = Zx.dp(MainActivity.this, 12);
+                row.addView(h.av, al);
                 LinearLayout col = new LinearLayout(MainActivity.this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 h.name = Zx.text(MainActivity.this, "", 12, Zx.B_WHITE);
@@ -925,6 +931,8 @@ public class MainActivity extends Activity {
                 right.setOrientation(LinearLayout.VERTICAL);
                 right.setGravity(Gravity.END);
                 h.time = Zx.text(MainActivity.this, "", 8, Zx.YELLOW);
+                h.time.setSingleLine(true); // время не переносится и не обрезается рядом со счётчиком
+                h.time.setMinWidth((int) Math.ceil(h.time.getPaint().measureText("00.00 00:00")) + 2);
                 h.badge = Zx.text(MainActivity.this, "", 10, Zx.B_YELLOW);
                 h.badge.setBackgroundColor(Zx.RED);
                 int bp = Zx.dp(MainActivity.this, 5);
@@ -942,7 +950,10 @@ public class MainActivity extends Activity {
             } else h = (Holder) cv.getTag();
             Db.Chat ch = chats.get(i);
             h.name.setText(ch.title());
-            h.last.setText(ch.lastText == null || ch.lastText.isEmpty() ? ch.sub() : Zx.toEmoji(ch.lastText.replace('\n', ' ')));
+            h.av.bind(ch.k, ch.title());
+            String draft = ChatActivity.draft(MainActivity.this, ch.k);
+            if (draft != null) h.last.setText("ЧЕРНОВИК: " + Zx.toEmoji(draft.replace('\n', ' ')));
+            else h.last.setText(ch.lastText == null || ch.lastText.isEmpty() ? ch.sub() : Zx.toEmoji(ch.lastText.replace('\n', ' ')));
             h.time.setText(Zx.time(ch.lastTs));
             h.badge.setVisibility(ch.unread > 0 ? View.VISIBLE : View.GONE);
             h.badge.setText(String.valueOf(ch.unread));
@@ -952,6 +963,7 @@ public class MainActivity extends Activity {
 
     private static final class Holder {
         TextView name, last, time, badge;
+        Avatar.AvatarView av;
     }
 
     /** Экран "загрузки с магнитофона": пилот-тон, полосы бордюра, затем исчезает. Тап — пропустить. */

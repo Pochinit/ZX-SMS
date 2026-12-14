@@ -5,9 +5,15 @@ AddType application/json .json
 AddType application/manifest+json .webmanifest
 AddType font/ttf .ttf
 AddType application/wasm .wasm
+AddType application/java-archive .jar
+AddType text/vnd.sun.j2me.app-descriptor .jad
 AddDefaultCharset UTF-8
 <IfModule mod_headers.c>
-  <FilesMatch "(version\.json|sw\.js|index\.html)$">
+  <FilesMatch "(version\.json|sw\.js|index\.html|stats\.php)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>
 </IfModule>
+# счётчики: файл с числами пишет только stats.php
+<Files "stats.json">
+  Require all denied
+</Files>

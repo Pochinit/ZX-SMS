@@ -95,7 +95,7 @@ public class ContactsActivity extends Activity {
 
     private void menu(final Db.Contact c) {
         new ZxDialog(this).setTitle(c.title())
-                .setItems(new String[]{"НАПИСАТЬ", "ПЕРЕИМЕНОВАТЬ", "ПРИГЛАСИТЬ (ОБЫЧНАЯ SMS)", "УДАЛИТЬ ИЗ КНИГИ"}, (d, w) -> {
+                .setItems(new String[]{"НАПИСАТЬ", "ПЕРЕИМЕНОВАТЬ", "КАРТИНКА", "ПРИГЛАСИТЬ (ОБЫЧНАЯ SMS)", "УДАЛИТЬ ИЗ КНИГИ"}, (d, w) -> {
                     if (w == 0) open(c);
                     else if (w == 1) {
                         final EditText e = new EditText(this);
@@ -104,7 +104,8 @@ public class ContactsActivity extends Activity {
                             Db.get(this).rename(c.k, e.getText().toString().trim());
                             onResume();
                         }).setNegativeButton("ОТМЕНА", null).show();
-                    } else if (w == 2) invite(c.phone);
+                    } else if (w == 2) Avatar.menu(this, c.k, c.title(), this::onResume);
+                    else if (w == 3) invite(c.phone);
                     else {
                         Db.get(this).deleteContact(c.k);
                         onResume();
@@ -181,6 +182,7 @@ public class ContactsActivity extends Activity {
     @Override
     protected void onActivityResult(int rc, int res, Intent data) {
         super.onActivityResult(rc, res, data);
+        if (Avatar.onResult(this, rc, res, data)) return;
         if (rc == REQ_PICK && res == RESULT_OK && data != null && data.getData() != null && dlgPhone != null) {
             try (Cursor c = getContentResolver().query(data.getData(), new String[]{
                     ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}, null, null, null)) {
@@ -216,6 +218,10 @@ public class ContactsActivity extends Activity {
                 int p = Zx.dp(ContactsActivity.this, 12);
                 row.setPadding(p, p, p, p);
                 row.setMinimumHeight(Zx.dp(ContactsActivity.this, 68));
+                Avatar.AvatarView av = Avatar.view(ContactsActivity.this, null, null, 44);
+                LinearLayout.LayoutParams al = Zx.lp(Zx.dp(ContactsActivity.this, 44), Zx.dp(ContactsActivity.this, 44), 0);
+                al.rightMargin = Zx.dp(ContactsActivity.this, 12);
+                row.addView(av, al);
                 LinearLayout col = new LinearLayout(ContactsActivity.this);
                 col.setOrientation(LinearLayout.VERTICAL);
                 name = Zx.text(ContactsActivity.this, "", 12, Zx.B_WHITE);
@@ -240,6 +246,7 @@ public class ContactsActivity extends Activity {
             }
             Db.Contact c = items.get(i);
             name.setText(c.title());
+            ((Avatar.AvatarView) row.getChildAt(0)).bind(c.k, c.title());
             String plat = c.platform == ZxCodec.PLATFORM_ANDROID ? "ANDROID" : c.platform == ZxCodec.PLATFORM_IPHONE ? "IPHONE" : c.platform == ZxCodec.PLATFORM_WEB ? "WEB" : "";
             sub.setText(c.phone + (c.lastSeen > 0 ? " • НА СВЯЗИ " + Zx.time(c.lastSeen) : "") + (plat.isEmpty() ? "" : " • " + plat)
                     + (c.ver > 0 ? " • v" + c.ver : ""));
