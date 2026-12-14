@@ -1,10 +1,10 @@
 {
-  "versionCode": 17,
-  "versionName": "3.11",
+  "versionCode": 18,
+  "versionName": "3.12",
   "webVersion": "3.10",
   "apk": "https://xn--80adxpbdj.xn--p1ai/zxsms/ZX-SMS.apk",
-  "sha256": "7d9ec8c0e0f37b07e8579585573daac27f7ba3a62d84f47729fcd36dc4e37816",
+  "sha256": "0eefa9647b7a7c0979fd06056ee9d83b93435f12a57c046e46587e6f8e1b081b",
   "cert": "311e55289e863324cbb65d832283c8a6c243f9dfb9ba089ad03ababe6a682326",
   "source": "https://github.com/Pochinit/ZX-SMS",
-  "notes": "Черновик не теряется при выходе из чата; картинки абонентов — фото или пиксель-арт 24×24"
+  "notes": "Черновики, картинки абонентов; приложение больше не запускается само при включении телефона"
 }
